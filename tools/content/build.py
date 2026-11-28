@@ -188,10 +188,18 @@ def schedule(qs=None, reps=None, seed=7):
     ok = lambda i, r: (r["status"] == "ready" and byid[i].get("approved") is not False) or (r["status"] == "review" and byid[i].get("approved") is True and not r["flags"]) \
         or (byid[i].get("set") == "curated-1" and byid[i].get("approved") is True and r["status"] != "reject")   # the curated set, approved by the owner (26 Nov 2026)
     pool = [byid[i] for i, r in reps.items() if i in byid and i not in used and ok(i, r)]
+    # The final set (content/editorial/final-set.json, curated_to_bank.py --final): when it exists, new days come from
+    # it alone, written for this standard; older bank questions are no longer scheduled.
+    fs_path = os.path.join(C, "editorial", "final-set.json")
+    FINAL = set(json.load(open(fs_path))["ids"]) if os.path.exists(fs_path) else None
+    if FINAL is not None:
+        used_topics = {byid[i]["topic"] for v in fixed.values() for i in v if i in byid}
+        pool = [byid[i] for i in sorted(FINAL) if i in byid and i not in used and byid[i].get("approved") is not False and byid[i]["topic"] not in used_topics]
+        for q in pool: q.pop("plan", None)
     rng = random.Random(seed)
     rng.shuffle(pool)
     for q in pool: q["_keys"] = answer_keys(answers_of(q)[0]); q["_tok"] = prompt_tokens(q["prompt"])
-    days, history = dict(fixed), []          # history: list of day question lists, most recent last
+    days, history, relaxed_days = dict(fixed), [], []          # history: list of day question lists, most recent last
     for d in sorted(fixed, key=int):
         hist = [byid[i] for i in fixed[d] if i in byid]
         for q in hist: q["_keys"] = answer_keys(answers_of(q)[0]); q["_tok"] = prompt_tokens(q["prompt"])
@@ -208,30 +216,47 @@ def schedule(qs=None, reps=None, seed=7):
         if any(q.get("set") == "curated-1" for q in v): planned[d] = [q for q in v if q.get("set") == "curated-1"]
     for v in planned.values(): v.sort(key=lambda q: q["plan"].get("slot", 9))
     reserved = {id(q) for d, v in planned.items() if d >= day for q in v}
+    import collections as _col
+    fam_size = _col.Counter(q.get("family") for q in pool if q.get("family"))
+    def in_season(q, d):
+        w = q.get("season")
+        if not w: return True
+        date = datetime.date(2026, 11, 24) + datetime.timedelta(days=d - 1); md = date.strftime("%m-%d"); a, b = w.split("..")
+        return a <= md <= b if a <= b else (md >= a or md <= b)
+    relax = [1]   # 1 = normal spacing; 2 = halved, used only when a day can't otherwise be filled (final set)
     def penalty(q, chosen):
         p = 0.0
+        if FINAL is not None:
+            fmt = q.get("format") or q.get("style")
+            if fmt == "lateral" and sum((c.get("format") or c.get("style")) == "lateral" for c in chosen) >= 1: return 1e9   # one riddle-like prompt a day
+            if sum((c.get("format") or c.get("style")) == fmt for c in chosen) >= 2: return 1e9                            # at most two of any format
+            if not in_season(q, day): return 1e9
+            if q.get("family"):   # relatives 10 days apart; a big family (a template with many good questions) 4 days apart
+                gap = (4 if fam_size.get(q["family"], 0) >= 6 else 10) // relax[0]
+                if any(c.get("family") == q["family"] for past in history[-gap:] + [chosen] for c in past): return 1e9
         same = sum(c["category"] == q["category"] for c in chosen)
-        if same >= 2: return 1e9                                                                # never three from one category
-        if same and any(c["style"] == q["style"] for c in chosen if c["category"] == q["category"]): return 1e9
-        p += 25.0 * same                                                                         # a second one only when nothing else fits
+        if same >= (3 if FINAL is not None and q["category"] in ("everyday", "general") else 2): return 1e9   # never three from one category ("everyday" is broad: three, if their formats differ)
+        if same and FINAL is None and any(c["style"] == q["style"] for c in chosen if c["category"] == q["category"]): return 1e9
+        p += (6.0 if FINAL is not None else 25.0) * same                                        # a second one only when nothing else fits
+        if FINAL is not None and (q.get("format") or q.get("style")) == "lateral" and not any((c.get("format") or c.get("style")) == "lateral" for c in chosen): p -= 4.0   # spread the day's one riddle across the run
         if q["difficulty"] <= 2 and any(c["difficulty"] <= 2 for c in chosen): p += 8.0          # easy ones are scarce: one a day, save the rest
-        if sum(c["style"] == q["style"] for c in chosen) >= 2 and not q.get("set"): return 1e9    # at most two of any style a day
+        if FINAL is None and sum(c["style"] == q["style"] for c in chosen) >= 2 and not q.get("set"): return 1e9    # at most two of any style a day
         if is_plain(q):                                                                          # bare categories: one a day at most
             if any(is_plain(c) for c in chosen): return 1e9
             p += 6.0
         for back, past in enumerate(reversed(history[-45:])):
             for c in past:
                 if c["topic"] == q["topic"]: return 1e9                                           # same topic: 45-day cooldown
-                if back < 10 and len(c["_tok"] & q["_tok"]) / max(1, len(c["_tok"] | q["_tok"])) >= 0.6: return 1e9   # same template: 10 days apart
+                if back < 10 // relax[0] and len(c["_tok"] & q["_tok"]) / max(1, len(c["_tok"] | q["_tok"])) >= 0.6: return 1e9   # same template: 10 days apart
                 overlap = len(c["_keys"] & q["_keys"]) / max(1, min(len(c["_keys"]), len(q["_keys"])))
-                if overlap > 0.2 and back < 21: return 1e9                                      # same answers: 3 weeks apart
+                if overlap > 0.2 and back < 21 // relax[0]: return 1e9                                      # same answers: 3 weeks apart
                 if c["category"] == q["category"]: p += 3.0 / (back + 1)                         # categories spread across days
         return p
     while day <= last_day:
         chosen = list(planned.get(day, []))[:5]; curated = len(chosen)
         for slot in range(len(chosen), 5):
-            need_easy = slot == 4 and not any(c["difficulty"] <= 2 for c in chosen)
-            need_hard = slot == 4 and not any(c["difficulty"] >= 3 for c in chosen)
+            need_easy = FINAL is None and slot == 4 and not any(c["difficulty"] <= 2 for c in chosen)
+            need_hard = FINAL is None and slot == 4 and not any(c["difficulty"] >= 3 for c in chosen)
             best, bp = None, 1e9
             for q in pool:
                 if q in chosen or id(q) in reserved: continue
@@ -241,9 +266,30 @@ def schedule(qs=None, reps=None, seed=7):
                 if p < bp: best, bp = q, p
             if best is None or bp >= 1e8: break
             chosen.append(best)
-        if len(chosen) < 5: print(f"stopped at day {day}: not enough varied ready questions"); break
+        if len(chosen) < 5 and FINAL is not None and relax[0] == 1:
+            relax[0] = 2; continue   # try this day again with halved spacing
+        if relax[0] == 2 and len(chosen) == 5: relaxed_days.append(day)
+        relax[0] = 1
+        if len(chosen) < 5:
+            print(f"stopped at day {day}: not enough varied ready questions")
+            if os.environ.get("SCHED_DEBUG"):
+                import collections as _c; why = _c.Counter()
+                for q in pool:
+                    if q in chosen: continue
+                    for name, test in (("topic 45 days", lambda: any(c["topic"] == q["topic"] for past in history[-45:] for c in past)),
+                                       ("same answers 21 days", lambda: any(len(c["_keys"] & q["_keys"]) / max(1, min(len(c["_keys"]), len(q["_keys"]))) > 0.2 for past in history[-21:] for c in past)),
+                                       ("template 10 days", lambda: any(len(c["_tok"] & q["_tok"]) / max(1, len(c["_tok"] | q["_tok"])) >= 0.6 for past in history[-10:] for c in past)),
+                                       ("family 10 days", lambda: q.get("family") and any(c.get("family") == q["family"] for past in history[-10:] + [chosen] for c in past)),
+                                       ("plain", lambda: is_plain(q) and any(is_plain(c) for c in chosen))):
+                        if test(): why[name] += 1
+                print("blocked:", dict(why), "chosen:", [c["id"] for c in chosen])
+            break
         # Order within the day: an easy opener, the hardest fourth, a creative or association question last if there is one.
-        if curated < 3:   # a curated day keeps the order it was written in
+        if FINAL is not None:   # open with something everyone can answer at once; riddles and wordplay later in the day
+            rank = {"category": 0, "property": 1, "brands": 1, "media": 1, "people": 2, "knowledge": 3, "wordplay": 3, "lateral": 4}
+            chosen.sort(key=lambda c: (rank.get(c.get("format") or c.get("style"), 2), rng.random()))
+            if len(chosen) == 5: chosen.insert(4, chosen.pop(rng.choice([1, 2])))   # not strictly easiest-to-hardest
+        elif curated < 3:   # a curated day keeps the order it was written in
             chosen.sort(key=lambda c: c["difficulty"])
             hardest = max(chosen, key=lambda c: c["difficulty"]); chosen.remove(hardest); chosen.insert(3, hardest)
         days[str(day)] = [c["id"] for c in chosen]
@@ -252,11 +298,18 @@ def schedule(qs=None, reps=None, seed=7):
     sched = {"note": "Day -> five question ids. Days up to tomorrow are fixed once published; later days are rebuilt by build.py schedule.",
              "first_new_day": FIRST_NEW_DAY, "days": days}
     json.dump(sched, open(sched_path, "w"), indent=1)
-    print(f"scheduled days {FIRST_NEW_DAY}..{day - 1} ({day - FIRST_NEW_DAY} days); {len(pool)} ready questions left in reserve")
+    print(f"scheduled days {FIRST_NEW_DAY}..{day - 1} ({day - FIRST_NEW_DAY} days); {len(pool)} ready questions left in reserve" + (f"; spacing halved on days {relaxed_days}" if relaxed_days else ""))
     return sched
 
 # ---------- day files and database rows ----------
 def sql_q(s): return "'" + s.replace("'", "''") + "'"
+class _Clues(dict):
+    """content/curated/clues/<question id>.json, loaded on first use (private; absent: no clue words)."""
+    def __missing__(self, k):
+        f = os.path.join(C, "curated", "clues", k + ".json")
+        v = json.load(open(f)) if os.path.exists(f) else {}
+        self[k] = v; return v
+CLUES = _Clues()
 def client_question(q, rows):
     out = []
     for r in sorted(rows, key=lambda r: -r["p"]):
@@ -271,10 +324,12 @@ def client_question(q, rows):
         if r.get("pv"): row["pv"] = 1; row["x"] = 1
         if r.get("src") == "wikipedia+wikidata": row["ds"] = 1      # added from reference lists: never auto-corrected to (validate.js)
         if r.get("hide"): row["h"] = 1                    # accepted, never shown on public answer lists
+        if (q.get("format") or q.get("style")) not in ("property", "lateral", "wordplay") and CLUES[q["id"]].get(a): row["k"] = CLUES[q["id"]][a][:16]   # clue words: "Did you mean ...?" for a description (tools/content/clues.py)
         out.append(row)
     return {"key": q["id"], "title": q["title"], "icon": q["icon"], "prompt": voiced(q), "hint": q["hint"], "rules": q["rules"]["player"],
             "answers": out, "general": q.get("general", []), "notIn": q.get("notIn", []), "category": q["category"],
             "criteria": {k: q["rules"].get(k) for k in ("accept", "exclude", "granularity", "synonyms") if q["rules"].get(k)},
+            **({"pearls": [norm(a) if not a[:1].isupper() else a for a in q["pearls"]]} if q.get("pearls") else {}),
             **({"kb": q["client_kb"]} if q.get("client_kb") else {}), **({"granularity": q["granularity_mode"]} if q.get("granularity_mode") else {})}
 
 def client_depth(share):

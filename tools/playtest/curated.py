@@ -40,7 +40,16 @@ def wiki_rows(q, seen, rows):
         for x in al: seen.add(norm(x))
         rows.append({"a": name, "s": round(share, 7), "al": al, "tier": "wiki", "pv": 1, "ds": 1})
 
+# Accepted if typed, never shown in answer lists (crude cocktail names, coarse slang): the "h" flag the game knows.
+CRUDE = re.compile(r"(fuck|shit|cunt|slut|whore|bitch|dick|cock|pussy|twat|wank|fart|piss|arse|motherf)", re.I)
+
 def rows_of(q):
+    rows = _rows_of(q)
+    for r in rows:
+        if CRUDE.search(r["a"]): r["h"] = 1
+    return rows
+
+def _rows_of(q):
     rows, seen = [], set()
     for tier, hi, lo in TIERS:
         items = q.get("answers", {}).get(tier, [])
@@ -57,14 +66,40 @@ def rows_of(q):
     wiki_rows(q, seen, rows)
     return rows
 
+def clues_for(qid):
+    f = os.path.join(ROOT, "content", "curated", "clues", qid + ".json")
+    return json.load(open(f)) if os.path.exists(f) else {}
+
+def not_in(q):
+    """The question's "invalid but plausible" entries ("X -- reason"), so the game rejects them by name instead of
+    matching them loosely to a listed answer ("red panda" is not "Panda"). Never one that is also a listed answer."""
+    valid = {norm(x) for t in ("common", "less_common", "obscure") for r in (q.get("answers") or {}).get(t, []) for x in (r if isinstance(r, list) else [r])}
+    out = []
+    for e in q.get("invalid_but_plausible", []) or []:
+        name = str(e).split(" --")[0].split(" — ")[0].strip().strip('"')
+        if name and norm(name) not in valid and len(name) <= 60: out.append(name)
+    return out
+
 def question(q, batch):
     out = {"key": "c-" + q["id"], "title": q.get("prompt", q["id"]), "icon": ICONS.get(batch, "default"), "prompt": q["prompt"], "hint": q.get("hint", ""),
-           "rules": q.get("rules", []), "answers": rows_of(q), "general": [], "notIn": [], "curated": True,
+           "rules": q.get("rules", []), "answers": rows_of(q), "general": [], "notIn": not_in(q), "curated": True,
+           # Spelling is the point of a word rule (Q without U, hidden animals, calculator words): no spelling correction.
+           **({"exact": True} if q.get("match") == "exact" or q["id"] in ("v2-int-006",) or str((q.get("editorial") or {}).get("validation", q.get("validation", ""))).lower().startswith("dictionary") else {}),
            "granularity_note": q.get("granularity", ""), "verdict": q.get("verdict"), "verdict_reason": q.get("verdict_reason", "")}
     # Questions about brands or models use the brands-and-models list: on a model question a brand alone is asked to
     # be specific; on a brand question a model counts as its brand.
     if q["id"] == "luxury-watch-model": out.update(granularity="model", kb="products:wearables")
     if q["id"] == "luxury-brand": out.update(granularity="brand", kb="products:wearables")
+    K = clues_for("f-" + q["id"]) if q.get("format") not in ("property", "lateral", "wordplay") else {}   # named things only: a general thing ("firefly") matches the wrong Wikidata item
+    for r in out["answers"]:
+        if K.get(r["a"]): r["k"] = K[r["a"]][:16]
+    # The Pearl: the editor's favourite finds (editorial.discoveries), named by the answer they match. Shown after the
+    # round, labelled as an editor's pick; never part of scoring.
+    have = {}
+    for r in out["answers"]:
+        for x in [r["a"]] + r["al"]: have.setdefault(norm(x), r["a"])
+    pearls = [have[norm(d)] for d in (q.get("editorial") or {}).get("discoveries", []) if isinstance(d, str) and norm(d) in have]
+    if pearls: out["pearls"] = list(dict.fromkeys(pearls))[:4]
     mode = q.get("mode")
     mech = (q.get("mechanic") or "").lower()
     if mode and mode.get("type") in ("forbidden", "target"):
@@ -93,22 +128,37 @@ def load():
     return batches
 
 def build(out):
-    batches = load()
-    if not batches: return []
-    order, i = [], 0
-    while any(batches):
-        b = batches[i % len(batches)]
-        if b: order.append(b.pop(0))
-        i += 1
+    """Curated days from 301 (the researched set), and proposed new questions on their own days from 401 so the owner
+    can play them before approving."""
+    all_b = load()
     entries = []
-    for d in range(0, len(order), 5):
-        qs = order[d:d + 5]
-        if len(qs) < 3: break
-        n = 301 + d // 5
-        day = {"v": 3, "day": n, "questions": qs, "experimental": True, "label": f"Curated set · day {d // 5 + 1}"}
-        json.dump(day, open(os.path.join(out, "pt", f"{n}.json"), "w"), separators=(",", ":"))
-        entries.append({"n": n, "group": "curated", "source": f"Curated set · day {d // 5 + 1}",
-                        "questions": [f"[{(q.get('mode') or {}).get('type', 'rarity')}] {q['prompt']}" for q in qs]})
+    # Editorial v2 (content/editorial/selection-70.json): its 14 days in the planned order, from 501.
+    sel = os.path.join(ROOT, "content", "editorial", "selection-70.json")
+    if os.path.exists(sel):
+        byid = {q["key"][2:]: q for b in all_b for q in b if q.get("verdict") == "proposed-v2"}
+        for i, ids in enumerate(json.load(open(sel))["days"]):
+            qs = [byid["v2-" + x] for x in ids if "v2-" + x in byid]
+            if len(qs) < 3: continue
+            n = 501 + i
+            day = {"v": 3, "day": n, "questions": qs, "experimental": True, "label": f"Editorial v2 · day {i + 1}"}
+            json.dump(day, open(os.path.join(out, "pt", f"{n}.json"), "w"), separators=(",", ":"))
+            entries.append({"n": n, "group": "v2", "source": f"Editorial v2 · day {i + 1}",
+                            "questions": [f"[{(q.get('mode') or {}).get('type', 'rarity')}] {q['prompt']}" for q in qs]})
+    for first, label, pick in ((301, "Curated set", lambda q: q.get("verdict") not in ("proposed", "proposed-v2", "approved-v3")), (401, "Proposed new questions", lambda q: q.get("verdict") == "proposed")):
+        batches = [[q for q in b if pick(q)] for b in all_b]
+        order, i = [], 0
+        while any(batches):
+            b = batches[i % len(batches)]
+            if b: order.append(b.pop(0))
+            i += 1
+        for d in range(0, len(order), 5):
+            qs = order[d:d + 5]
+            if len(qs) < 3: break
+            n = first + d // 5
+            day = {"v": 3, "day": n, "questions": qs, "experimental": True, "label": f"{label} · day {d // 5 + 1}"}
+            json.dump(day, open(os.path.join(out, "pt", f"{n}.json"), "w"), separators=(",", ":"))
+            entries.append({"n": n, "group": "curated", "source": f"{label} · day {d // 5 + 1}",
+                            "questions": [f"[{(q.get('mode') or {}).get('type', 'rarity')}] {q['prompt']}" for q in qs]})
     return entries
 
 if __name__ == "__main__":

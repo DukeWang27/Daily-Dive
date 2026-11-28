@@ -29,6 +29,9 @@ const PROVIDER = process.env.AI_PROVIDER || "", MODEL = process.env.AI_MODEL || 
 const SB = process.env.SUPABASE_URL, SKEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const hash = x => createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
 const inflight = new Map();
+const KEY_VAR = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", deepseek: "DEEPSEEK_API_KEY" };
+// Switched on only with a provider, its key, and the database for the cache and budget (the budget is what stops spending).
+export const enabled = () => !!(PROVIDER && PROVIDER !== "mock" && KEY_VAR[PROVIDER] && process.env[KEY_VAR[PROVIDER]] && SB && SKEY);
 
 async function sb(path, body, method = "POST") {
   if (!SB || !SKEY) return null;
@@ -80,9 +83,10 @@ export async function review(body, ip = "?") {
     if (!v.error) {
       const status = v.status === "ok" ? "ok" : v.status === "invalid" ? "invalid" : "uncertain";
       sb("verified_answers?on_conflict=category,answer_key", [{ category: key, answer_key: akey, status, canonical: v.canonical || null, relationship: v.relationship, confidence: v.confidence,
-        rules_hash: rulesHash, source: "ai", validator: `${PROVIDER}/${MODEL}@${PROMPT_VERSION}`, review_status: v.review || status === "uncertain" ? "pending" : "auto" }]).catch(() => {});
+        rules_hash: rulesHash, source: "ai", validator: `${PROVIDER}/${MODEL}@${PROMPT_VERSION}/${v.method}`, review_status: v.review || status === "uncertain" ? "pending" : "auto",
+        evidence: JSON.stringify({ quote: v.evidence && v.evidence.quote || null, url: v.evidence && v.evidence.url || null, explanation: v.explanation || null, aliases: v.aliases || [] }) }]).catch(() => {});
     }
-    return { code: 200, json: { status: v.status, relationship: v.relationship, canonical: v.canonical, cached: false } };
+    return { code: 200, json: { status: v.status, relationship: v.relationship, canonical: v.canonical, review: !!v.review, method: v.method, rule_version: PROMPT_VERSION, cached: false } };
   })();
   inflight.set(flight, p);
   try { return await p; } finally { inflight.delete(flight); }
@@ -90,8 +94,11 @@ export async function review(body, ip = "?") {
 
 export default async function handler(req, res) {
   const origin = process.env.ALLOWED_ORIGIN || "*";
-  res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS"); res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   if (req.method === "OPTIONS") return res.status(204).end();
+  // GET: is the check switched on? The game asks once per visit and only then sends answers here; with no provider,
+  // no key or no database it stays off and unknown answers simply wait for a person (the game works the same).
+  if (req.method === "GET") { res.setHeader("Cache-Control", "public, max-age=300"); return res.status(200).json({ enabled: enabled() }); }
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   let body; try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body; } catch { return res.status(400).json({ error: "Bad request." }); }
   if (JSON.stringify(body || {}).length > 2000) return res.status(413).json({ error: "Too long." });

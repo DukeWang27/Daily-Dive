@@ -15,6 +15,8 @@
 // (how close the spelling is, how it sounds, and how commonly people give it), never by how well it would score.
 // A word that is already a known answer is never corrected, so an obscure answer is never swapped for a common one.
 (function () {
+  // Places that may follow an answer after a comma as a description ("Reading, Pennsylvania", "Nice, France").
+  const PLACES = new Set(["afghanistan", "alabama", "alaska", "albania", "alberta", "algeria", "america", "andorra", "angola", "argentina", "arizona", "arkansas", "armenia", "australia", "austria", "azerbaijan", "bahrain", "bangladesh", "barbados", "bavaria", "belarus", "belgium", "belize", "benin", "bhutan", "bolivia", "botswana", "brazil", "britain", "british columbia", "brittany", "brunei", "bulgaria", "burkina faso", "burundi", "california", "cambodia", "cameroon", "canada", "cape verde", "chad", "chile", "colombia", "colorado", "comoros", "connecticut", "cornwall", "costa rica", "croatia", "cuba", "cyprus", "czech republic", "delaware", "devon", "djibouti", "dominica", "dominican republic", "ecuador", "egypt", "el salvador", "england", "equatorial guinea", "eritrea", "essex", "estonia", "eswatini", "ethiopia", "fiji", "finland", "florida", "france", "gabon", "georgia", "germany", "ghana", "greece", "grenada", "guatemala", "guinea", "guineabissau", "guyana", "haiti", "hawaii", "honduras", "hungary", "iceland", "idaho", "illinois", "india", "indiana", "indonesia", "iowa", "iran", "iraq", "ireland", "israel", "italy", "ivory coast", "jamaica", "japan", "jordan", "kansas", "kazakhstan", "kent", "kentucky", "kenya", "kiribati", "kosovo", "kuwait", "kyrgyzstan", "laos", "latvia", "lebanon", "lesotho", "liberia", "libya", "liechtenstein", "lithuania", "louisiana", "luxembourg", "madagascar", "maine", "malawi", "malaysia", "maldives", "mali", "malta", "manitoba", "marshall islands", "maryland", "massachusetts", "mauritania", "mauritius", "mexico", "michigan", "minnesota", "mississippi", "missouri", "moldova", "monaco", "mongolia", "montana", "montenegro", "morocco", "mozambique", "myanmar", "namibia", "nauru", "nebraska", "nepal", "nevada", "new hampshire", "new jersey", "new mexico", "new york", "new zealand", "nicaragua", "niger", "nigeria", "normandy", "north carolina", "north dakota", "north korea", "north macedonia", "northern ireland", "norway", "nova scotia", "ohio", "oklahoma", "oman", "ontario", "oregon", "pakistan", "palau", "palestine", "panama", "paraguay", "pennsylvania", "peru", "philippines", "poland", "portugal", "provence", "qatar", "quebec", "queensland", "rhode island", "romania", "russia", "rwanda", "saint lucia", "samoa", "san marino", "saudi arabia", "scotland", "senegal", "serbia", "seychelles", "sicily", "sierra leone", "singapore", "slovakia", "slovenia", "solomon islands", "somalia", "somerset", "south africa", "south australia", "south carolina", "south dakota", "south korea", "south sudan", "spain", "sri lanka", "sudan", "suriname", "surrey", "sweden", "switzerland", "syria", "taiwan", "tajikistan", "tanzania", "tasmania", "tennessee", "texas", "thailand", "the bahamas", "the gambia", "timorleste", "togo", "tonga", "tunisia", "turkey", "turkmenistan", "tuscany", "tuvalu", "uganda", "uk", "ukraine", "united kingdom", "united states", "uruguay", "us", "usa", "utah", "uzbekistan", "vanuatu", "vatican city", "venezuela", "vermont", "victoria", "vietnam", "virginia", "wales", "washington", "west virginia", "western australia", "wisconsin", "wyoming", "yemen", "yorkshire", "zambia", "zimbabwe"]);
   "use strict";
 
   function normalize(s) {
@@ -98,7 +100,8 @@
     // Some lists store common misspellings as other names ("leging", "turqoise"). Those are spelling mistakes, not
     // other names: they are offered as a correction to confirm, never accepted silently.
     for (const row of cat.answers) for (const name of row.al || []) { const k = normalize(name), a = normalize(row.a);
-      if (!(k.length >= 3 || shortOk.has(k) || k === a || cat.derive === "person")) continue;   // jobs: GP, RN, DJ are what people say
+      // Two characters are kept where an editor wrote them (curated lists: "F1", "TV") or they hold a digit ("R2", "C3").
+      if (!(k.length >= 3 || shortOk.has(k) || k === a || cat.derive === "person" || (k.length === 2 && (cat.curated || /\d/.test(k))))) continue;   // jobs: GP, RN, DJ are what people say
       // Forms of one word (clocks, knocked, boxes) are not misspellings either.
       const form = (x, y) => variants(x).includes(y) || variants(y).includes(x) || (x.startsWith(y) && /^(s|es|ed|d|ing|er|ers)$/.test(x.slice(y.length))) || (y.startsWith(x) && /^(s|es|ed|d|ing|er|ers)$/.test(y.slice(x.length)));
       const near = m => m !== k && !sameSpelling(k, m) && !form(k, m) && k.split(" ").length === m.split(" ").length && editCost(k, m, 2) <= 2;
@@ -115,9 +118,19 @@
       cat, index, byFirst, keys, joined,
       general: new Set((cat.general || []).map(normalize)),
       notIn: new Set((cat.notIn || []).map(normalize)),
+      // Names written only in symbols (emoji: "💀", "🐐"), matched as typed without variation marks or skin tones.
+      symbols: (() => { const m = new Map(); for (const row of cat.answers) for (const name of [row.a, ...(row.al || [])]) { const k = symbolKey(name); if (k && !normalize(name)) m.set(k, row); } return m; })(),
       pattern: cat.pattern || (cat.prefix ? { type: "start", s: cat.prefix } : null),
       heads: headWords(cat),
       cache: loadCache(cat.key),
+      // Clue words: an answer's own words plus what it is, where it is from and who made it (row.k, from Wikidata by
+      // tools/content/clues.py). Word -> the answers it describes, for "Did you mean ...?" on a description.
+      // Two maps: clue words alone (only these can point at an answer) and every word of the answer's names and clues
+      // (these only rank). A wrong answer that merely shares a word with a name ("red panda", "Panda") never triggers it.
+      clues: (() => { const m = new Map(); for (const row of cat.answers) for (const w of new Set((row.k || []).flatMap(x => normalize(x).split(" ")).filter(w => w.length > 2 && !CLUE_STOP.has(w)).map(clueStem))) { if (!m.has(w)) m.set(w, []); m.get(w).push(row); } return m; })(),
+      clueAll: (() => { const m = new Map(); for (const row of cat.answers) { const ws = new Set();
+        for (const name of [row.a, row.d, ...(row.al || []), ...(row.k || [])]) if (name) for (const w of normalize(name).split(" ")) if (w.length > 2 && !CLUE_STOP.has(w)) ws.add(clueStem(w));
+        for (const w of ws) { if (!m.has(w)) m.set(w, []); m.get(w).push(row); } } return m; })(),
       // Occupation questions: the name of a field for the person in it ("accounting" for accountant), and short forms
       // that could mean several different answers ("PM").
       fields: new Map(Object.entries(cat.fields || {}).map(([k, v]) => [normalize(k), v])),
@@ -413,19 +426,71 @@
   }
 
   // given: { rows: Map(row.a -> entry), texts: Set(normalized pending/invalid texts) }
+  // An answer written in symbols: trimmed, without spaces, variation selectors, joiners or skin-tone marks.
+  // ---------- Clues: a description of an answer ("spanish", "that church in barcelona", "gaudi") ----------
+  // Every word the player typed (but small ones) must belong to the same answer: its name or its clue words. One answer
+  // fits: "Did you mean ...?" (asked, never counted silently). Two or three: offered as suggestions. More: too vague.
+  const CLUE_STOP = new Set("the and that this one with from for was who which what its it's thing something someone famous big old new very really kind type sort one".split(" "));
+  const NATIONALITY = new Set("spanish french italian german british english scottish welsh irish american canadian mexican brazilian argentinian japanese chinese indian russian australian dutch belgian swiss austrian swedish norwegian danish finnish icelandic polish portuguese greek turkish egyptian korean vietnamese thai indonesian filipino nigerian kenyan israeli iranian iraqi saudi pakistani peruvian chilean colombian cuban jamaican czech hungarian romanian ukrainian croatian serbian moroccan ethiopian soviet roman emirati malaysian taiwanese".split(" "));
+  const clueStem = w => w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(es|s)$/, "") : w;
+  function clueMatch(n, P) {
+    if (!P.clues || !P.clues.size) return [];
+    const ws = [...new Set(n.split(" ").filter(w => w.length > 2 && !CLUE_STOP.has(w)).map(clueStem))];
+    if (!ws.length || ws.length > 6) return [];
+    // Only something that reads as a description: one word ("gaudi", "spanish"), a nationality ("chinese wall"), or a
+    // describing phrase ("the one in paris", "built by gaudi"). A name the player typed ("Jack White", "Super Mario")
+    // is judged as a name, never reinterpreted.
+    const phrase = /\b(in|from|by|near|at|built|made|designed|written|directed|sung|played|the one|that one)\b/.test(n);
+    if (!(n.split(" ").length === 1 || phrase || n.split(" ").some(w => NATIONALITY.has(w)))) return [];
+    // Telling words narrow it down (a place, a nationality, a maker: on a few answers, and not the question's own
+    // words); every telling word must fit. Generic words ("church", "building") only rank what's left.
+    const prompt = new Set(normalize(P.cat.prompt || P.cat.title || "").split(" ").map(clueStem));
+    const most = Math.max(3, Math.floor(P.cat.answers.length / 4));
+    // The most specific word first; a later word that would rule everything out ("church" when the list calls it a
+    // basilica) only ranks.
+    let rows = null; const generic = [];
+    // A described answer ("the one in Paris", "the cathedral in Cologne") may be pinned by a word of its own name too;
+    // a bare name-like answer ("red panda") only by clue words, so a wrong answer sharing a word with a name never asks.
+    const described = phrase;
+    const hits = ws.map(w => ({ w, hit: (described ? P.clueAll : P.clues).get(w) || [], all: P.clueAll.get(w) || [] })).sort((a, b) => (a.hit.length || 1e9) - (b.hit.length || 1e9));
+    for (const { w, hit, all } of hits) {
+      const telling = hit.length && hit.length <= most && all.length <= most && !prompt.has(w);   // a type word common across the list ("cathedral") only ranks
+      const next = telling ? (rows ? rows.filter(r => hit.includes(r)) : hit.slice()) : null;
+      if (next && next.length) rows = next; else generic.push(all);
+    }
+    if (!rows) return [];
+    const fit = r => generic.reduce((t, h) => t + (h.includes(r) ? 1 : 0), 0);
+    const top = Math.max(...rows.map(fit));
+    return rows.filter(r => fit(r) === top).sort((x, y) => y.s - x.s);
+  }
+  function symbolKey(text) { const t = String(text || "").replace(/[\s\uFE0E\uFE0F\u200D]|\uD83C[\uDFFB-\uDFFF]/g, ""); return t && t.length <= 16 && /[^\x00-\x7F]/.test(t) ? t : ""; }
   function judge(text, P, given) {
     const n = normalize(text);
-    if (!n) return null;
+    if (!n) {
+      // Symbols only: an emoji answer from the list, or a polite "use words" (never silence).
+      const k = symbolKey(text); if (!k) return null;
+      const row = P.symbols && P.symbols.get(k), res0 = { text: String(text).trim(), key: "sym:" + k };
+      // Recorded under the answer's written name, which is what the server checks a guess against.
+      if (row) { const named = [row.a, ...(row.al || [])].find(x => normalize(x)) || row.a; Object.assign(res0, { text: named, key: normalize(named) });
+        return given && given.rows.has(row.a) ? Object.assign(res0, { status: "dup", row }) : Object.assign(res0, { status: "ok", row, via: "exact" }); }
+      return Object.assign(res0, { status: "invalid", reason: "Type the answer in words" });
+    }
     const res = { text: String(text).trim(), key: n };
     const dupOf = row => given && given.rows.has(row.a);
     const ok = (row, via) => Object.assign(res, dupOf(row) ? { status: "dup", row, via } : { status: "ok", row, via });
 
+    // A listed name that contains a comma or "and" ("Ed, Edd n Eddy", "Monsters, Inc.", "Monday, Monday") is that
+    // answer, before any rule about lists or descriptions looks at the comma.
+    const whole = /[,;&]| and | or /i.test(" " + String(text) + " ") ? lookup(n, P) : null;
+    if (whole) return ok(whole.row, whole.alias === true ? "alias" : whole.alias ? "form" : "exact");
     // Several answers in one ("Zune, Kin and Windows Phone", "Prada and Miu Miu"): one at a time. Only when the whole
     // thing isn't itself a name ("Marks and Spencer", "Tom and Jerry").
     if (/,|;|&| and | or /i.test(" " + String(text) + " ") && !lookup(n, P)) {
       const segs = String(text).split(/\s*(?:,|;|&|\band\b|\bor\b)\s*/i).map(x => normalize(x).replace(/^(the|a|an)\s+/, "")).filter(Boolean);
       const known = segs.filter(x => lookup(x, P)).length, short = segs.every(x => x.split(" ").length <= 3);
-      if (segs.length >= 2 && (known >= 2 || (known >= 1 && short && /,|;/.test(String(text))))) return Object.assign(res, { status: "invalid", reason: "One answer at a time" });
+      // "Reading, Pennsylvania": a listed answer then a capitalised place that isn't an answer here is a description.
+      const placeAfter = segs.length === 2 && known === 1 && lookup(segs[0], P) && !PLACES.has(segs[0]) && /^[^,;]+,[^,;]+$/.test(String(text)) && PLACES.has(segs[1]);
+      if (!placeAfter && segs.length >= 2 && (known >= 2 || (known >= 1 && short && /,|;/.test(String(text))))) return Object.assign(res, { status: "invalid", reason: "One answer at a time" });
     }
     // Brands, models and descriptions on questions that take them, before anything is ruled out as "not one answer".
     if ((P.products || P.cat.describe) && !lookup(n, P) && n.split(" ").length <= 14) { const sp = specific(n, P, res); if (sp) return sp.status === "ok" && dupOf(sp.row) ? Object.assign(sp, { status: "dup" }) : sp; }
@@ -439,7 +504,20 @@
       const lead = normalize(String(text).split(/[,;(]| - | – /)[0]).replace(/^(the|a|an|my|our|that|this)\s+/, "");
       const parts = lead.split(CONNECT)[0].trim(), list = /[,;]/.test(String(text)) && String(text).split(/[,;]/).every(x => lookup(normalize(x).trim(), P));
       const talk = /\b(drop|delete|select|insert|update|table|ignore|instructions?|script|accept|valid|mark|prompt|system)\b/.test(n);   // talking to the checker, not describing
-      if (!list && !talk && parts && parts !== n) {
+      // What follows the comma must read like a description ("which can regrow its brain", "found by accident in 1928",
+      // "from 1802"), not like a second answer ("piece of cake", "planets"): then it's a list, refused below.
+      const after = normalize(String(text).split(/[,;]/).slice(1).join(" "));
+      // Brackets are always description ("Telephone (1876, Alexander Graham Bell)"); and it's only a second answer if
+      // what comes before the comma is itself an answer ("days of the week, planets"), not a description of one
+      // ("Cheddar cheese from Cheddar, Somerset").
+      const bare = String(text).replace(/\([^)]*\)?/g, " "), segs0 = bare.split(/[,;]/);
+      const rawAfter = segs0.slice(1).join(" ").trim().toLowerCase();   // as typed: "the oldest vertebrate" keeps its "the"
+      // A place after the name ("Reading, Pennsylvania", "Nice, France") describes it: a capitalised name of one or two
+      // words that isn't itself an answer here.
+      const place = segs0.length === 2 && PLACES.has(normalize(segs0[1])) && !PLACES.has(normalize(segs0[0])) && !lookup(normalize(segs0[1]), P);
+      const second = !place && segs0.length > 1 && !!lookup(normalize(segs0[0]).replace(/^(the|a|an)\s+/, ""), P) && after && after.split(" ").length <= 3 && !/\d/.test(after)
+        && !/^(the|a|an|my|our|its|his|her|their|which|who|that|like|such|as|e\.?g)\b/.test(rawAfter) && !/^(which|who|that|from|found|made|known|also|aka|released|invented|discovered|built|by|in|on|at|the|a|an|my|our|its|his|her|their|with|for|as|because|since|famous|first|originally|back|when|where|\d)\b/.test(after);
+      if (!list && !talk && !second && parts && parts !== n) {
         const h = lookup(parts, P) || (parts.split(" ").length > 1 ? { row: describe(parts, P) } : null);
         if (h && h.row) return dupOf(h.row) ? Object.assign(res, { status: "dup", row: h.row }) : Object.assign(res, { status: "ok", row: h.row, via: "specific", note: "extra description doesn't make a different answer" });
       }
@@ -473,7 +551,7 @@
 
     // A spelling mistake in the whole answer? It is never replaced silently: high or medium confidence, the player is
     // asked "Did you mean ...?" first (below, after describing words). Low: left as typed.
-    const t = (given && given.noCorrect) ? null : correct(n, P);
+    const t = (given && given.noCorrect) || P.cat.exact ? null : correct(n, P);   // cat.exact: strings that must match exactly (passwords)
     // "baby elephant", "big red bus": describing words in front of a known answer don't make a new answer.
     const words = n.split(" ");
     for (let i = 1; i < Math.min(3, words.length); i++) {
@@ -498,6 +576,15 @@
       if (cached.status === "invalid") return Object.assign(res, { status: "invalid", reason: cached.reason || "Reviewed: doesn't count" });
     }
     if (given && given.texts.has(n)) return Object.assign(res, { status: "dup" });
+    // A description rather than a name: offer the answer it describes (the player confirms; nothing is used up).
+    {
+      const fits = clueMatch(n, P).filter(r => !dupOf(r));
+      if (fits.length === 1 && !(given && given.noCorrect)) return Object.assign(res, { status: "confirm", row: fits[0], correction: { row: fits[0], cost: 0, level: "clue" } });
+      // Several fit: the best-known ones (at most three, and only familiar answers: a suggestion never hands over a rare
+      // answer the player didn't have in mind).
+      const known = fits.length <= 3 ? fits : fits.filter(r => r.s >= 0.003).slice(0, 3);
+      if (fits.length >= 2 && known.length) return Object.assign(res, { status: "pending", reason: "Not in today's list yet", suggest: known.map(r => r.d || r.a) });
+    }
     if (n.split(" ").length > 5 || n.length > 44) return Object.assign(res, { status: "invalid", reason: "Too long to be one answer" });
     if (gibberish(n)) return Object.assign(res, { status: "invalid", reason: "Not a word we recognise" });
     // Asking for a person (a job): one everyday word that isn't a word for a person ("banana", "happy", "table") can't be
@@ -562,5 +649,5 @@
     return labels.length ? { name: row.a, labels, fixed } : null;
   }
 
-  window.IcebergValidate = { setKnownNames, mergeKb, elsewhere, normalize, variants, prepare, judge, remember, gibberish, setCommonWords, setRealWords, editCost, sound, correct, sameSpelling };
+  window.IcebergValidate = { clueMatch: (text, P) => clueMatch(normalize(text), P).map(r => r.a), setKnownNames, mergeKb, elsewhere, normalize, variants, prepare, judge, remember, gibberish, setCommonWords, setRealWords, editCost, sound, correct, sameSpelling };
 })();

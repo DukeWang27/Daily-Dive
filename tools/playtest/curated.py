@@ -66,6 +66,10 @@ def _rows_of(q):
     wiki_rows(q, seen, rows)
     return rows
 
+def clues_for(qid):
+    f = os.path.join(ROOT, "content", "curated", "clues", qid + ".json")
+    return json.load(open(f)) if os.path.exists(f) else {}
+
 def not_in(q):
     """The question's "invalid but plausible" entries ("X -- reason"), so the game rejects them by name instead of
     matching them loosely to a listed answer ("red panda" is not "Panda"). Never one that is also a listed answer."""
@@ -86,6 +90,9 @@ def question(q, batch):
     # be specific; on a brand question a model counts as its brand.
     if q["id"] == "luxury-watch-model": out.update(granularity="model", kb="products:wearables")
     if q["id"] == "luxury-brand": out.update(granularity="brand", kb="products:wearables")
+    K = clues_for("f-" + q["id"])
+    for r in out["answers"]:
+        if K.get(r["a"]): r["k"] = K[r["a"]][:16]
     # The Pearl: the editor's favourite finds (editorial.discoveries), named by the answer they match. Shown after the
     # round, labelled as an editor's pick; never part of scoring.
     have = {}

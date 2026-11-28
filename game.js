@@ -145,7 +145,9 @@ async function requestReview(cat, texts) {
   // One small request per answer: the question, its rule, the answer, and the five listed answers it most resembles
   // (so another name for one of them can be recognised). Nothing else leaves the page.
   const P = prep(cat), names = [...new Set(P.keys.map(k => k.row.a))];
-  const near = t => { const n = V.normalize(t); return names.map(a => ({ a, c: V.editCost(n, V.normalize(a), 6) + (V.sound(n) === V.sound(V.normalize(a)) ? -1 : 0) })).sort((x, y) => x.c - y.c).slice(0, 5).map(x => x.a); };
+  // The listed answers it might be: what it describes (clue words) first, then the closest spellings.
+  const near = t => { const n = V.normalize(t), byClue = V.clueMatch ? V.clueMatch(t, P).slice(0, 3) : [];
+    return [...new Set([...byClue, ...names.map(a => ({ a, c: V.editCost(n, V.normalize(a), 6) + (V.sound(n) === V.sound(V.normalize(a)) ? -1 : 0) })).sort((x, y) => x.c - y.c).map(x => x.a)])].slice(0, 5); };
   const one = async text => {
     try {
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 7000);

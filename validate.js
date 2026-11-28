@@ -123,6 +123,14 @@
       pattern: cat.pattern || (cat.prefix ? { type: "start", s: cat.prefix } : null),
       heads: headWords(cat),
       cache: loadCache(cat.key),
+      // Clue words: an answer's own words plus what it is, where it is from and who made it (row.k, from Wikidata by
+      // tools/content/clues.py). Word -> the answers it describes, for "Did you mean ...?" on a description.
+      // Two maps: clue words alone (only these can point at an answer) and every word of the answer's names and clues
+      // (these only rank). A wrong answer that merely shares a word with a name ("red panda", "Panda") never triggers it.
+      clues: (() => { const m = new Map(); for (const row of cat.answers) for (const w of new Set((row.k || []).flatMap(x => normalize(x).split(" ")).filter(w => w.length > 2 && !CLUE_STOP.has(w)).map(clueStem))) { if (!m.has(w)) m.set(w, []); m.get(w).push(row); } return m; })(),
+      clueAll: (() => { const m = new Map(); for (const row of cat.answers) { const ws = new Set();
+        for (const name of [row.a, row.d, ...(row.al || []), ...(row.k || [])]) if (name) for (const w of normalize(name).split(" ")) if (w.length > 2 && !CLUE_STOP.has(w)) ws.add(clueStem(w));
+        for (const w of ws) { if (!m.has(w)) m.set(w, []); m.get(w).push(row); } } return m; })(),
       // Occupation questions: the name of a field for the person in it ("accounting" for accountant), and short forms
       // that could mean several different answers ("PM").
       fields: new Map(Object.entries(cat.fields || {}).map(([k, v]) => [normalize(k), v])),
@@ -419,6 +427,36 @@
 
   // given: { rows: Map(row.a -> entry), texts: Set(normalized pending/invalid texts) }
   // An answer written in symbols: trimmed, without spaces, variation selectors, joiners or skin-tone marks.
+  // ---------- Clues: a description of an answer ("spanish", "that church in barcelona", "gaudi") ----------
+  // Every word the player typed (but small ones) must belong to the same answer: its name or its clue words. One answer
+  // fits: "Did you mean ...?" (asked, never counted silently). Two or three: offered as suggestions. More: too vague.
+  const CLUE_STOP = new Set("the and that this one with from for was who which what its it's thing something someone famous big old new very really kind type sort one".split(" "));
+  const clueStem = w => w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(es|s)$/, "") : w;
+  function clueMatch(n, P) {
+    if (!P.clues || !P.clues.size) return [];
+    const ws = [...new Set(n.split(" ").filter(w => w.length > 2 && !CLUE_STOP.has(w)).map(clueStem))];
+    if (!ws.length || ws.length > 6) return [];
+    // Telling words narrow it down (a place, a nationality, a maker: on a few answers, and not the question's own
+    // words); every telling word must fit. Generic words ("church", "building") only rank what's left.
+    const prompt = new Set(normalize(P.cat.prompt || P.cat.title || "").split(" ").map(clueStem));
+    const most = Math.max(3, Math.floor(P.cat.answers.length / 4));
+    // The most specific word first; a later word that would rule everything out ("church" when the list calls it a
+    // basilica) only ranks.
+    let rows = null; const generic = [];
+    // A described answer ("the one in Paris", "the cathedral in Cologne") may be pinned by a word of its own name too;
+    // a bare name-like answer ("red panda") only by clue words, so a wrong answer sharing a word with a name never asks.
+    const described = /\b(in|from|by|of|near|at|with|built|made|designed|written|directed|sung)\b/.test(n);
+    const hits = ws.map(w => ({ w, hit: (described ? P.clueAll : P.clues).get(w) || [], all: P.clueAll.get(w) || [] })).sort((a, b) => (a.hit.length || 1e9) - (b.hit.length || 1e9));
+    for (const { w, hit, all } of hits) {
+      const telling = hit.length && hit.length <= most && all.length <= most && !prompt.has(w);   // a type word common across the list ("cathedral") only ranks
+      const next = telling ? (rows ? rows.filter(r => hit.includes(r)) : hit.slice()) : null;
+      if (next && next.length) rows = next; else generic.push(all);
+    }
+    if (!rows) return [];
+    const fit = r => generic.reduce((t, h) => t + (h.includes(r) ? 1 : 0), 0);
+    const top = Math.max(...rows.map(fit));
+    return rows.filter(r => fit(r) === top).sort((x, y) => y.s - x.s);
+  }
   function symbolKey(text) { const t = String(text || "").replace(/[\s\uFE0E\uFE0F\u200D]|\uD83C[\uDFFB-\uDFFF]/g, ""); return t && t.length <= 16 && /[^\x00-\x7F]/.test(t) ? t : ""; }
   function judge(text, P, given) {
     const n = normalize(text);
@@ -532,6 +570,15 @@
       if (cached.status === "invalid") return Object.assign(res, { status: "invalid", reason: cached.reason || "Reviewed: doesn't count" });
     }
     if (given && given.texts.has(n)) return Object.assign(res, { status: "dup" });
+    // A description rather than a name: offer the answer it describes (the player confirms; nothing is used up).
+    {
+      const fits = clueMatch(n, P).filter(r => !dupOf(r));
+      if (fits.length === 1 && !(given && given.noCorrect)) return Object.assign(res, { status: "confirm", row: fits[0], correction: { row: fits[0], cost: 0, level: "clue" } });
+      // Several fit: the best-known ones (at most three, and only familiar answers: a suggestion never hands over a rare
+      // answer the player didn't have in mind).
+      const known = fits.length <= 3 ? fits : fits.filter(r => r.s >= 0.003).slice(0, 3);
+      if (fits.length >= 2 && known.length) return Object.assign(res, { status: "pending", reason: "Not in today's list yet", suggest: known.map(r => r.d || r.a) });
+    }
     if (n.split(" ").length > 5 || n.length > 44) return Object.assign(res, { status: "invalid", reason: "Too long to be one answer" });
     if (gibberish(n)) return Object.assign(res, { status: "invalid", reason: "Not a word we recognise" });
     // Asking for a person (a job): one everyday word that isn't a word for a person ("banana", "happy", "table") can't be
@@ -596,5 +643,5 @@
     return labels.length ? { name: row.a, labels, fixed } : null;
   }
 
-  window.IcebergValidate = { setKnownNames, mergeKb, elsewhere, normalize, variants, prepare, judge, remember, gibberish, setCommonWords, setRealWords, editCost, sound, correct, sameSpelling };
+  window.IcebergValidate = { clueMatch: (text, P) => clueMatch(normalize(text), P).map(r => r.a), setKnownNames, mergeKb, elsewhere, normalize, variants, prepare, judge, remember, gibberish, setCommonWords, setRealWords, editCost, sound, correct, sameSpelling };
 })();

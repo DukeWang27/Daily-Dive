@@ -303,6 +303,13 @@ def schedule(qs=None, reps=None, seed=7):
 
 # ---------- day files and database rows ----------
 def sql_q(s): return "'" + s.replace("'", "''") + "'"
+class _Clues(dict):
+    """content/curated/clues/<question id>.json, loaded on first use (private; absent: no clue words)."""
+    def __missing__(self, k):
+        f = os.path.join(C, "curated", "clues", k + ".json")
+        v = json.load(open(f)) if os.path.exists(f) else {}
+        self[k] = v; return v
+CLUES = _Clues()
 def client_question(q, rows):
     out = []
     for r in sorted(rows, key=lambda r: -r["p"]):
@@ -317,6 +324,7 @@ def client_question(q, rows):
         if r.get("pv"): row["pv"] = 1; row["x"] = 1
         if r.get("src") == "wikipedia+wikidata": row["ds"] = 1      # added from reference lists: never auto-corrected to (validate.js)
         if r.get("hide"): row["h"] = 1                    # accepted, never shown on public answer lists
+        if CLUES.get(q["id"], {}).get(a): row["k"] = CLUES[q["id"]][a][:16]   # clue words: "Did you mean ...?" for a description (tools/content/clues.py)
         out.append(row)
     return {"key": q["id"], "title": q["title"], "icon": q["icon"], "prompt": voiced(q), "hint": q["hint"], "rules": q["rules"]["player"],
             "answers": out, "general": q.get("general", []), "notIn": q.get("notIn", []), "category": q["category"],

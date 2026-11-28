@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wikilists as W
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 OUT = os.path.join(ROOT, "content", "curated", "clues")
-SKIP_FORMATS = {"wordplay"}            # words, not things: a description can't point at one
+SKIP_FORMATS = {"wordplay", "property", "lateral"}   # words and general things: a label lookup finds the wrong item ("Firefly" the TV show)
 STOP = set("a an the of and or in on at to for from by with is was de la le el del di da van von der des du".split())
 DEMONYM = {"spain": "spanish", "france": "french", "italy": "italian", "germany": "german", "united kingdom": "british", "england": "english",
   "scotland": "scottish", "wales": "welsh", "ireland": "irish", "united states of america": "american", "united states": "american", "canada": "canadian",

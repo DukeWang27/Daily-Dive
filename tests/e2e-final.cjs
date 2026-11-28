@@ -98,6 +98,29 @@ if (!fs.existsSync(SQLDIR)) { console.log('no prepared days here (private conten
   ok('rankings list the new player for the day', /diver_e2e/.test(rank), rank.slice(0, 120).replace(/\n/g, ' | '));
   await p.context().close();
 
+  // ---------- A description instead of a name: "Did you mean ...?" (clue words) ----------
+  {
+    const q = await page('desk'); await q.click('#play'); await q.waitForSelector('[data-screen="play"]:not([hidden])');
+    // Find a question today with an answer that has a clue word no other answer shares.
+    const pick = await q.evaluate(() => { for (let i = 0; i < ICEBERG_TEST.cats.length; i++) { const c = ICEBERG_TEST.cats[i], count = new Map();
+      for (const r of c.answers) for (const w of new Set(r.k || [])) count.set(w, (count.get(w) || 0) + 1);
+      const names = c.answers.map(r => (r.d || r.a).toLowerCase()).join(' ');
+      for (const r of c.answers.slice().sort((x, y) => y.s - x.s)) for (const w of r.k || []) if (count.get(w) === 1 && w.length > 4 && !names.includes(w)) return { i, w, a: r.a }; } return null; });
+    if (!pick) ok('a description gets "Did you mean ...?" (no clue words on this day: skipped)', true);
+    else {
+      for (let i = 0; i < pick.i; i++) { await q.waitForFunction(k => ICEBERG_TEST.state.round === k, i).catch(() => {}); if (await q.evaluate(() => { const c = document.querySelector('#round-card'); return c && !c.hidden; })) { await q.keyboard.press('Enter'); await q.waitForTimeout(300); } await toNext(q); await q.click('#next'); await q.waitForTimeout(400); }
+      if (await q.evaluate(() => { const c = document.querySelector('#round-card'); return c && !c.hidden; })) { await q.keyboard.press('Enter'); await q.waitForTimeout(300); }
+      await q.fill('#answer', pick.w); await q.keyboard.press('Enter'); await q.waitForTimeout(500);
+      const hint = await q.evaluate(() => { const a = document.querySelector('#q-ask'); return a && !a.hidden ? a.textContent : document.querySelector('#hint').textContent; });
+      const used = (await st(q)).rounds[pick.i].guesses.length;
+      ok(`a description ("${pick.w}") asks "Did you mean ...?" and uses no guess`, /did you mean/i.test(hint) && used === 0, hint);
+      await q.keyboard.press('Enter'); await idle(q); await q.waitForTimeout(400);
+      const g = (await st(q)).rounds[pick.i].guesses;
+      ok('pressing Enter counts the answer it described', g.some(x => x.status === 'ok' && x.name === pick.a), JSON.stringify(g.map(x => x.status + ':' + (x.name || x.typed))));
+    }
+    await q.context().close();
+  }
+
   // ---------- The next day: new questions, fresh state ----------
   await setDay(DAY + 1);
   p = await page('phone');

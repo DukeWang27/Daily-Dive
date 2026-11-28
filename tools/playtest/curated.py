@@ -90,7 +90,7 @@ def question(q, batch):
     # be specific; on a brand question a model counts as its brand.
     if q["id"] == "luxury-watch-model": out.update(granularity="model", kb="products:wearables")
     if q["id"] == "luxury-brand": out.update(granularity="brand", kb="products:wearables")
-    K = clues_for("f-" + q["id"])
+    K = clues_for("f-" + q["id"]) if q.get("format") not in ("property", "lateral", "wordplay") else {}   # named things only: a general thing ("firefly") matches the wrong Wikidata item
     for r in out["answers"]:
         if K.get(r["a"]): r["k"] = K[r["a"]][:16]
     # The Pearl: the editor's favourite finds (editorial.discoveries), named by the answer they match. Shown after the

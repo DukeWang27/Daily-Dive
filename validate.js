@@ -431,11 +431,17 @@
   // Every word the player typed (but small ones) must belong to the same answer: its name or its clue words. One answer
   // fits: "Did you mean ...?" (asked, never counted silently). Two or three: offered as suggestions. More: too vague.
   const CLUE_STOP = new Set("the and that this one with from for was who which what its it's thing something someone famous big old new very really kind type sort one".split(" "));
+  const NATIONALITY = new Set("spanish french italian german british english scottish welsh irish american canadian mexican brazilian argentinian japanese chinese indian russian australian dutch belgian swiss austrian swedish norwegian danish finnish icelandic polish portuguese greek turkish egyptian korean vietnamese thai indonesian filipino nigerian kenyan israeli iranian iraqi saudi pakistani peruvian chilean colombian cuban jamaican czech hungarian romanian ukrainian croatian serbian moroccan ethiopian soviet roman emirati malaysian taiwanese".split(" "));
   const clueStem = w => w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(es|s)$/, "") : w;
   function clueMatch(n, P) {
     if (!P.clues || !P.clues.size) return [];
     const ws = [...new Set(n.split(" ").filter(w => w.length > 2 && !CLUE_STOP.has(w)).map(clueStem))];
     if (!ws.length || ws.length > 6) return [];
+    // Only something that reads as a description: one word ("gaudi", "spanish"), a nationality ("chinese wall"), or a
+    // describing phrase ("the one in paris", "built by gaudi"). A name the player typed ("Jack White", "Super Mario")
+    // is judged as a name, never reinterpreted.
+    const phrase = /\b(in|from|by|near|at|built|made|designed|written|directed|sung|played|the one|that one)\b/.test(n);
+    if (!(n.split(" ").length === 1 || phrase || n.split(" ").some(w => NATIONALITY.has(w)))) return [];
     // Telling words narrow it down (a place, a nationality, a maker: on a few answers, and not the question's own
     // words); every telling word must fit. Generic words ("church", "building") only rank what's left.
     const prompt = new Set(normalize(P.cat.prompt || P.cat.title || "").split(" ").map(clueStem));
@@ -445,7 +451,7 @@
     let rows = null; const generic = [];
     // A described answer ("the one in Paris", "the cathedral in Cologne") may be pinned by a word of its own name too;
     // a bare name-like answer ("red panda") only by clue words, so a wrong answer sharing a word with a name never asks.
-    const described = /\b(in|from|by|of|near|at|with|built|made|designed|written|directed|sung)\b/.test(n);
+    const described = phrase;
     const hits = ws.map(w => ({ w, hit: (described ? P.clueAll : P.clues).get(w) || [], all: P.clueAll.get(w) || [] })).sort((a, b) => (a.hit.length || 1e9) - (b.hit.length || 1e9));
     for (const { w, hit, all } of hits) {
       const telling = hit.length && hit.length <= most && all.length <= most && !prompt.has(w);   // a type word common across the list ("cathedral") only ranks

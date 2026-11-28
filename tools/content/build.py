@@ -324,7 +324,7 @@ def client_question(q, rows):
         if r.get("pv"): row["pv"] = 1; row["x"] = 1
         if r.get("src") == "wikipedia+wikidata": row["ds"] = 1      # added from reference lists: never auto-corrected to (validate.js)
         if r.get("hide"): row["h"] = 1                    # accepted, never shown on public answer lists
-        if CLUES.get(q["id"], {}).get(a): row["k"] = CLUES[q["id"]][a][:16]   # clue words: "Did you mean ...?" for a description (tools/content/clues.py)
+        if (q.get("format") or q.get("style")) not in ("property", "lateral", "wordplay") and CLUES[q["id"]].get(a): row["k"] = CLUES[q["id"]][a][:16]   # clue words: "Did you mean ...?" for a description (tools/content/clues.py)
         out.append(row)
     return {"key": q["id"], "title": q["title"], "icon": q["icon"], "prompt": voiced(q), "hint": q["hint"], "rules": q["rules"]["player"],
             "answers": out, "general": q.get("general", []), "notIn": q.get("notIn", []), "category": q["category"],

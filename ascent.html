@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Ascent · Deeple</title>
+<meta name="description" content="Three ice picks. Six conditions. One summit. A daily climbing puzzle from Deeple: choose three answers that together meet all six conditions.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ascent: three ice picks, six holds, one summit">
+<meta property="og:description" content="A daily climbing puzzle from Deeple. Choose three answers that together meet all six conditions.">
+<meta property="og:url" content="https://www.deeplegame.com/ascent">
+<link rel="canonical" href="https://www.deeplegame.com/ascent">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0d1b2e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+/* Ascent. The mountain fills the screen (ascent/mountain.js); the puzzle sits in one card at the bottom, so on a phone
+   the climber stays visible above the keyboard. Colour never carries meaning alone: secured holds also get a tick and
+   the number of the pick that secured them. */
+:root {
+  --ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --pixel: "Pixelify Sans", var(--ui);
+  --bg: #0d1b2e; --card: rgba(11, 23, 41, .86); --card-solid: #0f1f37; --line: rgba(200, 225, 255, .16);
+  --text: #f1f6ff; --muted: #a8bad6; --faint: #7189ad;
+  --snow: #f4f8ff; --ice: #8fd3ff; --summit: #ffcf6b; --rope: #ff7a45; --good: #7fe0b5; --warn: #ffcf8a;
+  --r: 14px;
+  /* Route card: trail-sign yellow, blaze red, paper white, night slate, scree grey; signage set in a condensed face. */
+  --cond: "Barlow Condensed", "Arial Narrow", var(--ui);
+  --sign: #f2c230; --sign-ink: #15120a; --blaze: #d8342c; --paper: #f6f3ea; --slate: #0f1620; --stone: #8f9aab; --rule: rgba(246, 243, 234, .13);
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--text); font-family: var(--ui); font-size: 16px; line-height: 1.45; -webkit-font-smoothing: antialiased; background: var(--bg); min-height: 100dvh; overflow-x: hidden; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; border-radius: 6px; }
+[hidden] { display: none !important; }
+
+/* The world */
+#scene { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; z-index: 0; }
+.sky-fallback { position: fixed; inset: 0; z-index: 0; background: linear-gradient(#1d3557, #6f8fb5 55%, #dfe9f5); }
+
+/* Top bar */
+.top { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(rgba(8, 16, 30, .72), rgba(8, 16, 30, 0)); }
+.brand { display: flex; align-items: baseline; gap: 8px; text-decoration: none; color: var(--snow); }
+.brand b { font-family: var(--pixel); font-size: 20px; letter-spacing: .02em; }
+.brand span { font-size: 12px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--ice); }
+.top .meta { margin-left: auto; white-space: nowrap; text-shadow: 0 1px 3px rgba(0, 0, 0, .7), 0 0 8px rgba(0, 0, 0, .45); font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .06em; }
+.icon-btn { width: 38px; height: 38px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
+.icon-btn svg { width: 20px; height: 20px; }
+.icon-btn:hover { background: rgba(255, 255, 255, .16); }
+
+/* Altitude gauge */
+.gauge { position: fixed; z-index: 4; right: max(12px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 64px); bottom: 50dvh; width: 10px; border-radius: 6px; background: rgba(255, 255, 255, .14); }
+.gauge i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 6px; background: linear-gradient(var(--summit), var(--rope)); transition: height .9s cubic-bezier(.2, .7, .2, 1); }
+.gauge b { position: absolute; right: 16px; transform: translateY(50%); font-size: 12px; font-weight: 800; white-space: nowrap; color: var(--snow); text-shadow: 0 1px 4px rgba(0, 0, 0, .6); transition: bottom .9s cubic-bezier(.2, .7, .2, 1); }
+.gauge .tick { position: absolute; right: -4px; width: 18px; height: 2px; background: rgba(255, 255, 255, .35); }
+
+/* The card: a route card in the look of alpine trail signage. Yellow signposts name the route, red-and-white painted
+   blazes mark each condition, and a secured condition takes the colour of the pick's tier. Flat, solid surfaces: the
+   mountain behind stays sharp. */
+.sheet { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
+  padding: 0 max(10px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 10px) max(10px, env(safe-area-inset-left, 0px)); pointer-events: none; }
+.card { pointer-events: auto; width: min(560px, 100%); max-height: 72dvh; overflow: auto; background: var(--slate); color: var(--paper);
+  border: 1px solid var(--rule); border-top: 3px solid var(--sign); border-radius: 6px; padding: 14px 14px 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, .45);
+  transition: max-height .45s ease, padding .45s ease; }
+.eyebrow { margin: 0; font: 700 12px/1.2 var(--cond); letter-spacing: .16em; text-transform: uppercase; color: var(--stone); }
+.link { border: 0; background: none; padding: 0; color: var(--sign); font-weight: 600; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* The signpost: today's route */
+.signpost { display: flex; align-items: stretch; gap: 10px; margin: 0 0 6px; }
+.plaque { position: relative; flex: 1; min-width: 0; background: var(--sign); color: var(--sign-ink); padding: 7px 34px 7px 12px;
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 0 100%); }
+.plaque small { display: block; font: 700 11px/1.1 var(--cond); letter-spacing: .14em; text-transform: uppercase; opacity: .72; }
+.plaque h1 { margin: 1px 0 0; font: 800 clamp(24px, 6.4vw, 30px)/1 var(--cond); text-transform: uppercase; letter-spacing: .01em; overflow-wrap: anywhere; }
+.alt-read { display: flex; flex-direction: column; justify-content: center; align-items: flex-end; min-width: 76px; font: 700 11px/1.2 var(--cond); letter-spacing: .12em; text-transform: uppercase; color: var(--stone); }
+.alt-read b { font: 800 22px/1 var(--cond); letter-spacing: 0; color: var(--paper); font-variant-numeric: tabular-nums; }
+.rule { margin: 2px 0 10px; font-size: 13px; color: var(--stone); }
+.rule .link { font-size: 13px; margin-left: 6px; }
+
+/* Six conditions, listed like the destinations on a signpost, each with its painted blaze. */
+.holds { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; border-top: 1px solid var(--rule); }
+.hold { position: relative; display: grid; grid-template-columns: 30px 1fr; align-items: center; gap: 9px; min-height: 44px; padding: 7px 2px; border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 1.25; }
+.hold .mk { width: 30px; height: 20px; display: grid; place-items: center; font: 800 13px/1 var(--cond); color: var(--sign-ink);
+  background: linear-gradient(var(--paper) 0 33%, var(--blaze) 33% 67%, var(--paper) 67%); opacity: .32; border-radius: 1px; transition: opacity .3s, background .3s; }
+.hold.got .mk { opacity: 1; background: var(--tc, var(--sign)); }
+.hold.got > span:last-child { color: var(--paper); font-weight: 600; }
+.hold > span:last-child { color: #c9d3df; }
+.hold.flash .mk { animation: stamp .7s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes stamp { 0% { transform: scale(1.9) rotate(-8deg); opacity: 0; } 60% { transform: scale(.92) rotate(1deg); opacity: 1; } 100% { transform: none; } }
+.hold.missed > span:last-child { color: var(--stone); text-decoration: line-through; text-decoration-color: rgba(216, 52, 44, .7); }
+
+/* Three picks: pitches on the rope. */
+.picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0 0 10px; border: 1px solid var(--rule); border-radius: 4px; }
+.pick { min-height: 58px; padding: 6px 9px; font-size: 13px; display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; }
+.pick + .pick { border-left: 1px solid var(--rule); }
+.pick .n { font: 700 11px/1.1 var(--cond); letter-spacing: .14em; text-transform: uppercase; color: var(--stone); display: flex; align-items: center; gap: 5px; }
+.pick .n svg { width: 12px; height: 12px; }
+.pick b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick .gain { font: 800 15px/1.1 var(--cond); color: var(--tc, var(--paper)); font-variant-numeric: tabular-nums; }
+.pick .gain em { font-style: normal; font-weight: 700; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-left: 4px; }
+.pick .empty { color: var(--stone); font-size: 12.5px; }
+.pick.next { background: rgba(242, 194, 48, .08); box-shadow: inset 0 -2px 0 var(--sign); }
+.pick.next .n { color: var(--sign); }
+
+/* Entry */
+.entry { display: flex; gap: 8px; }
+.entry input { flex: 1; min-width: 0; height: 50px; border-radius: 4px; border: 1px solid rgba(246, 243, 234, .28); background: #0a1018; padding: 0 14px; font-size: 17px; color: var(--paper); }
+.entry input:focus { border-color: var(--sign); outline: none; box-shadow: 0 0 0 3px rgba(242, 194, 48, .25); }
+.entry input::placeholder { color: #6f7d90; }
+.btn { height: 50px; padding: 0 18px; border-radius: 4px; border: 0; background: var(--sign); color: var(--sign-ink); font: 800 17px/1 var(--cond); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.btn.swing { background: var(--blaze); color: #fff; }
+.btn.ghost { background: transparent; color: var(--paper); border: 1px solid rgba(246, 243, 234, .3); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.wide { width: 100%; }
+.hint { min-height: 1.45em; margin: 8px 2px 0; font-size: 13.5px; color: var(--stone); }
+.hint.warn { color: var(--warn); } .hint.good { color: var(--good); }
+.hint button { margin-left: 6px; }
+
+/* While the climber moves, the card folds down to the signpost and the six conditions, so the mountain shows. */
+.card.climbing { max-height: 40dvh; }
+.card.climbing .rule, .card.climbing .picks, .card.climbing .entry, .card.climbing .hint { display: none; }
+.card.climbing .hold { min-height: 32px; padding: 4px 2px; font-size: 13px; }
+
+/* Tier sign: shown over the mountain when a pick lands. */
+.tier-pop { position: fixed; z-index: 7; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 74px); transform: translateX(-50%); pointer-events: none;
+  display: flex; align-items: center; gap: 12px; padding: 8px 30px 8px 14px; background: var(--tc); color: var(--sign-ink);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 50%, calc(100% - 18px) 100%, 0 100%); animation: sign-in 2.6s ease forwards; white-space: nowrap; }
+.tier-pop small { display: block; font: 700 11px/1 var(--cond); letter-spacing: .16em; text-transform: uppercase; opacity: .7; }
+.tier-pop b { display: block; font: 800 26px/1 var(--cond); text-transform: uppercase; }
+.tier-pop .gain { font: 800 22px/1 var(--cond); border-left: 2px solid rgba(21, 18, 10, .35); padding-left: 12px; font-variant-numeric: tabular-nums; }
+@keyframes sign-in { 0% { opacity: 0; transform: translate(-60%, 0); } 12% { opacity: 1; transform: translate(-50%, 0); } 82% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -10px); } }
+
+/* Intro */
+.intro .title { margin: 4px 0 2px; font-family: var(--pixel); font-size: 34px; line-height: 1; letter-spacing: .01em; }
+.intro .lede { margin: 0 0 12px; color: #c9d3df; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row.center { justify-content: center; }
+.fine { font-size: 12.5px; color: var(--stone); margin: 8px 0 0; }
+
+/* Results */
+.results .summit-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 6px 0 2px; }
+.results h2 { margin: 0; font: 800 clamp(44px, 13vw, 60px)/.9 var(--cond); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.results h2 small { font-size: .45em; color: var(--stone); margin-left: 4px; }
+.results .flag { font: 800 14px/1 var(--cond); letter-spacing: .14em; text-transform: uppercase; color: var(--sign-ink); background: var(--sign); padding: 6px 18px 6px 10px; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%); }
+.results h3 { margin: 18px 0 8px; font: 700 13px/1.2 var(--cond); letter-spacing: .16em; text-transform: uppercase; color: var(--stone); display: flex; align-items: center; gap: 10px; }
+.results h3::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.results .sub { margin: 0 0 4px; color: #c9d3df; }
+.legs { display: grid; border-top: 1px solid var(--rule); }
+.leg { display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.leg .pn { font: 800 13px/1 var(--cond); letter-spacing: .1em; color: var(--stone); padding-top: 3px; }
+.leg .t { font-weight: 700; }
+.leg .alt { text-align: right; font: 800 17px/1 var(--cond); color: var(--tc, var(--paper)); font-variant-numeric: tabular-nums; }
+.leg .alt em { display: block; font-style: normal; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; margin-top: 3px; }
+.leg ul { grid-column: 2 / 4; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: #c9d3df; }
+.leg li::before { content: ""; display: inline-block; width: 10px; height: 7px; margin-right: 5px; vertical-align: 1px; background: var(--tc, var(--sign)); }
+.leg li.again { color: var(--stone); text-decoration: line-through; } .leg li.again::before { background: transparent; outline: 1px solid var(--stone); }
+.missed-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--stone); font-size: 13.5px; }
+.missed-list li::before { content: ""; display: inline-block; width: 10px; height: 7px; margin-right: 5px; vertical-align: 1px; background: linear-gradient(var(--paper) 0 33%, var(--blaze) 33% 67%, var(--paper) 67%); opacity: .5; }
+.callout { padding: 10px 12px; border-radius: 4px; background: rgba(242, 194, 48, .1); border: 1px solid rgba(242, 194, 48, .4); font-size: 14px; }
+.callout b { color: var(--paper); }
+
+/* Today's climbers: an altitude ladder of real results, summit at the top, one rung per possible altitude. */
+.standing { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
+.standing b { font: 800 44px/1 var(--cond); color: var(--sign); font-variant-numeric: tabular-nums; }
+.standing span { color: #c9d3df; font-size: 14px; line-height: 1.3; }
+.dist { display: flex; flex-direction: column-reverse; gap: 3px; margin: 0 0 6px; }
+.dist .bar { display: grid; grid-template-columns: 54px 1fr 78px; align-items: center; gap: 8px; height: 20px; font: 700 12px/1 var(--cond); letter-spacing: .06em; color: var(--stone); font-variant-numeric: tabular-nums; }
+.dist .bar i { height: 12px; background: rgba(246, 243, 234, .2); min-width: 2px; width: var(--w); }
+.dist .bar .pct { text-align: right; }
+.dist .bar.me { color: var(--paper); }
+.dist .bar.me i { background: var(--sign); }
+.dist .bar.me .pct::before { content: "you · "; color: var(--sign); }
+.register { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13.5px; }
+.register td { padding: 6px 0; border-top: 1px solid var(--rule); color: #c9d3df; }
+.register td:last-child { text-align: right; font: 800 16px/1 var(--cond); color: var(--paper); font-variant-numeric: tabular-nums; }
+.sol { padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.sol b { color: var(--paper); }
+.friends { display: grid; }
+.friend { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+
+/* Dialogs */
+dialog { border: 1px solid var(--rule); border-top: 3px solid var(--sign); border-radius: 6px; background: var(--slate); color: var(--text); padding: 18px; width: min(460px, calc(100vw - 24px)); max-height: 86dvh; }
+dialog::backdrop { background: rgba(4, 9, 18, .6); }
+dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.tut-holds { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 5px; font-size: 14px; }
+.tut-holds li { padding: 6px 2px; border-bottom: 1px solid var(--rule); display: flex; gap: 8px; }
+.tut-holds li.on { color: var(--paper); font-weight: 600; }
+.tut-holds li i { font-style: normal; width: 22px; height: 14px; margin-top: 2px; flex: none; background: linear-gradient(var(--paper) 0 33%, var(--blaze) 33% 67%, var(--paper) 67%); opacity: .3; }
+.tut-holds li.on i { opacity: 1; background: var(--sign); }
+.steps { display: flex; gap: 6px; justify-content: center; margin: 10px 0 0; }
+.steps span { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .25); } .steps span.on { background: var(--ice); }
+
+.toast { position: fixed; z-index: 20; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 66px); transform: translateX(-50%); padding: 8px 14px; border-radius: 4px; background: var(--slate); border: 1px solid var(--rule); font-size: 14px; }
+.float-gain { position: fixed; z-index: 7; pointer-events: none; font-weight: 900; font-size: 26px; color: var(--summit); text-shadow: 0 2px 10px rgba(0, 0, 0, .55); animation: rise 1.4s ease-out forwards; }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 10px); } 20% { opacity: 1; } to { opacity: 0; transform: translate(-50%, -50px); } }
+
+@media (min-width: 900px) {
+  .sheet { justify-content: flex-start; padding-left: 28px; bottom: 50%; transform: translateY(50%); }
+  .card { max-height: 86dvh; }
+  .gauge { bottom: 14dvh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold.flash .mk, .float-gain, .tier-pop { animation: none; }
+  .card { transition: none; }
+  .gauge i, .gauge b { transition: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<header class="top">
+  <a class="brand" href="./" aria-label="Deeple home"><b>Deeple</b><span>Ascent</span></a>
+  <span class="meta" id="meta"></span>
+  <button class="icon-btn" id="help" type="button" aria-label="How to play"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.2" fill="currentColor"/></svg></button>
+  <button class="icon-btn" id="mute" type="button" aria-label="Sound off" aria-pressed="false"></button>
+  <button class="icon-btn" id="menu" type="button" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+</header>
+<div class="gauge" id="gauge" aria-hidden="true"><i></i><b>0 m</b></div>
+
+<main class="sheet"><section class="card" id="card" aria-live="polite"></section></main>
+
+<dialog id="tutorial" aria-labelledby="tut-title"></dialog>
+<dialog id="menu-dlg" aria-label="Menu"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="ascent/rules.js"></script>
+<script src="ascent/match.js"></script>
+<script src="ascent/solver.js"></script>
+<script src="ascent/sound.js"></script>
+<script src="ascent/climber.js"></script>
+<script src="ascent/mountain.js"></script>
+<script src="account.js"></script>
+<script src="ascent/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ascent scene preview</title>
+<style>
+  :root { --ink: #f4f8fb; --panel: rgba(12, 20, 40, 0.78); --line: rgba(255, 255, 255, 0.14); --accent: #ff8c26; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b1224; color: var(--ink); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #frame { position: relative; width: 100%; height: 100%; overflow: hidden; background: #3a6aae; }
+  body.phone #frame { width: 390px; height: 844px; max-height: 100vh; border-radius: 28px; box-shadow: 0 0 0 1px var(--line), 0 20px 60px rgba(0, 0, 0, 0.5); }
+  #hud { position: absolute; left: 12px; top: 12px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; pointer-events: none; }
+  #hud b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  #hud span { display: block; opacity: 0.8; font-size: 12px; }
+  #bar { position: fixed; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; z-index: 2; }
+  button, select { font: inherit; color: var(--ink); background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, 0.16); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #1b1004; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  #card { position: fixed; right: 12px; top: 12px; z-index: 3; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); display: none; }
+  #card.on { display: block; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="frame"><canvas id="scene"></canvas>
+  <div id="hud"><b id="alt">0 m</b><span id="zone">Base Camp</span><span id="holds">Holds: 0 / 6</span></div>
+</div></div>
+<canvas id="card" width="600" height="400"></canvas>
+<div id="bar">
+  <button data-climb="1000">+1,000 m</button>
+  <button data-climb="2000">+2,000 m</button>
+  <button data-climb="3000">+3,000 m</button>
+  <button id="repeat">Repeat pick</button>
+  <button id="summit">Summit</button>
+  <select id="jump" aria-label="Jump to a zone">
+    <option value="">Jump to...</option>
+    <option value="0">Base camp 0 m</option>
+    <option value="1700">Lower 1,700 m</option>
+    <option value="3200">Middle 3,200 m</option>
+    <option value="4600">Upper 4,600 m</option>
+    <option value="5700">Near summit 5,700 m</option>
+    <option value="6000">Summit</option>
+  </select>
+  <button id="reset">Reset</button>
+  <button id="rm">Reduced motion</button>
+  <button id="phone">Phone size</button>
+  <button id="low">Low power</button>
+  <button id="mute">Sound off</button>
+  <button id="share">Share card</button>
+</div>
+<script src="climber.js"></script>
+<script src="mountain.js"></script>
+<script src="sound.js"></script>
+<script>
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const params = new URLSearchParams(location.search);
+  const state = { rm: params.has("rm") || matchMedia("(prefers-reduced-motion: reduce)").matches, low: params.has("low"), alt: 0, held: 0, gains: [], busy: false };
+  if (params.has("phone")) document.body.classList.add("phone");
+  let scene = null;
+  function make() {
+    if (scene) scene.destroy();
+    const old = $("#scene"), cv = document.createElement("canvas"); cv.id = "scene"; old.replaceWith(cv);
+    scene = AscentScene.create(cv, { reducedMotion: state.rm, low: state.low, sound: AscentSound, onDiscover: () => flash("A discovery: an old summit register") });
+    window.scene = scene;
+    scene.setAltitude(state.alt, { instant: true });
+    if (state.held) scene.setRoute(Array.from({ length: state.held }, (_, i) => i * 1000));
+    sync();
+  }
+  function flash(msg) { const z = $("#zone"); z.textContent = msg; setTimeout(sync, 2200); }
+  function sync() {
+    $("#alt").textContent = Math.round(state.alt).toLocaleString("en-US") + " m";
+    $("#zone").textContent = scene.zoneAt(state.alt).name;
+    $("#holds").textContent = `Holds: ${state.held} / 6`;
+    $("#rm").classList.toggle("on", state.rm); $("#phone").classList.toggle("on", document.body.classList.contains("phone"));
+    $("#low").classList.toggle("on", state.low); $("#mute").classList.toggle("on", AscentSound.muted);
+    document.querySelectorAll("#bar [data-climb], #repeat, #summit").forEach(b => b.disabled = state.busy || state.alt >= 6000 && b.id !== "summit");
+  }
+  async function climb(gain) {
+    if (state.busy) return;
+    AscentSound.unlock();
+    const to = Math.min(6000, state.alt + gain), holds = Math.round((to - state.alt) / 1000);
+    state.busy = true; sync();
+    const from = state.alt;
+    state.gains.push(to - from);
+    let k = 0;
+    await scene.climb(from, to, { holds, onHold: () => { k++; state.held = Math.min(6, state.held + 1); state.alt = Math.min(to, from + k * 1000); sync(); } });
+    state.alt = to; sync();
+    if (to >= 6000) await scene.summit();
+    state.busy = false; sync();
+  }
+  document.querySelectorAll("[data-climb]").forEach(b => b.onclick = () => climb(+b.dataset.climb));
+  $("#repeat").onclick = async () => { if (state.busy) return; AscentSound.unlock(); state.busy = true; state.gains.push(0); sync(); await scene.climb(state.alt, state.alt, { holds: 0 }); state.busy = false; sync(); };
+  $("#summit").onclick = async () => { if (state.busy) return; AscentSound.unlock(); state.busy = true; sync(); if (state.alt < 6000) { state.gains.push(6000 - state.alt); await scene.climb(state.alt, 6000, { holds: Math.round((6000 - state.alt) / 1000), onHold: () => { state.held = Math.min(6, state.held + 1); sync(); } }); } state.alt = 6000; state.held = 6; sync(); await scene.summit(); state.busy = false; sync(); };
+  $("#jump").onchange = e => { const v = e.target.value; if (v === "") return; state.alt = +v; state.held = Math.min(6, Math.floor(state.alt / 1000)); scene.setAltitude(state.alt, { instant: true }); scene.setRoute(Array.from({ length: state.held }, (_, i) => i * 1000)); e.target.value = ""; sync(); };
+  $("#reset").onclick = () => { state.alt = 0; state.held = 0; state.gains = []; scene.setRoute([]); scene.setAltitude(0, { instant: true }); sync(); };
+  $("#rm").onclick = () => { state.rm = !state.rm; make(); };
+  $("#low").onclick = () => { state.low = !state.low; make(); };
+  $("#phone").onclick = () => { document.body.classList.toggle("phone"); scene.resize(); sync(); };
+  $("#mute").onclick = () => { AscentSound.unlock(); AscentSound.setMuted(!AscentSound.muted); AscentSound.play("click"); sync(); };
+  $("#share").onclick = () => {
+    const c = $("#card"), g = c.getContext("2d"); c.classList.toggle("on");
+    const gains = state.gains.slice(); while (gains.length < 3) gains.push(0);
+    g.clearRect(0, 0, c.width, c.height);
+    AscentScene.drawCard(g, c.width, c.height, { altitude: state.alt, gains, summit: state.alt >= 6000 });
+  };
+  addEventListener("resize", () => scene && scene.resize());
+  // Tap the scene (or press space) to hurry the animation that is playing.
+  $("#frame").addEventListener("pointerdown", () => scene && scene.hurry());
+  addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); scene && scene.hurry(); } });
+  // ?inset=top,bottom simulates the game's UI covering part of the screen.
+  if (params.get("inset")) { const [t, b] = params.get("inset").split(",").map(Number); setTimeout(() => scene.setInset({ top: t, bottom: b }), 0); }
+  make();
+</script>
+</body>
+</html>

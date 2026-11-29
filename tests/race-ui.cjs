@@ -199,9 +199,22 @@ const waitView = (p, v, timeout = 20000) => p.waitForFunction(v => Race.view ===
   await Promise.all([ann.click('#r-done'), cat.click('#r-done')]);
   await waitRound(ann, 2);
   ok('a disconnected player does not hold up the question forever', true);
-  // Cat reloads mid-race and comes back into it.
-  await cat.goto(url() + '#race'); await cat.waitForFunction(() => window.Race && ['between', 'question'].includes(Race.view), null, { timeout: 15000 });
-  ok('reconnect: reloading the page returns to the race in progress', ['between', 'question'].includes(await view(cat)));
+  // Cat refreshes mid-race and comes straight back into it.
+  await cat.reload(); await cat.waitForFunction(() => window.Race && ['between', 'question'].includes(Race.view), null, { timeout: 15000 });
+  ok('reconnect: refreshing the page returns to the race in progress', ['between', 'question'].includes(await view(cat)));
+  // Cat opens the game in a new window (or the browser restores the old tab with its #race/CODE address): the home
+  // screen, never the race, with an explicit offer to rejoin while the race is still going.
+  {
+    const code = await cat.evaluate(() => Race.state && Race.state.code);
+    const win = await cat.context().newPage(); await win.goto(url() + '#race/' + code);
+    await win.waitForSelector('#r-rejoin:not([hidden])', { timeout: 15000 }).catch(() => {});
+    const where = await win.evaluate(() => ({ screen: window.Game && Game.screen, hash: location.hash, offer: !!document.querySelector('#r-rejoin:not([hidden])') }));
+    ok('a new window or restored tab lands on the home screen, not in the race', where.screen === 'home' && where.hash === '', JSON.stringify(where));
+    ok('…with an offer to rejoin the race that is still going', where.offer);
+    await win.click('#r-rejoin button.btn'); await win.waitForFunction(() => window.Race && ['between', 'question'].includes(Race.view), null, { timeout: 15000 }).catch(() => {});
+    ok('Rejoin takes them back into the race', ['between', 'question'].includes(await view(win)));
+    await win.close();
+  }
   // Stop playing; leave cleanly.
   ann.once('dialog', d => d.accept()); await ann.click('#r-leave'); await waitView(ann, 'home');
   ok('leaving mid-race asks first, then returns to the race home', true);

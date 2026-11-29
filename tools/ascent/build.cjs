@@ -1,0 +1,30 @@
+// Builds Ascent days from the private puzzles (content/ascent/puzzles) and schedule (content/ascent/schedule.json:
+// { "days": { "1": "asc-007", ... } }):
+//   content/ascent/build/days/<n>.json   the whole day (public part, names with masks, solutions) for the offline and
+//                                        playtest builds, which score in the browser
+//   content/ascent/build/sql/day_<n>.sql loads the puzzle version and schedules the day in the database (same effect as
+//                                        Deeple Studio's Schedule button)
+//   node tools/ascent/build.cjs
+const fs = require('fs'), path = require('path');
+const W = require('./load.cjs')('rules.js', 'solver.js');
+const ROOT = path.join(__dirname, '..', '..'), C = path.join(ROOT, 'content', 'ascent');
+const sched = JSON.parse(fs.readFileSync(path.join(C, 'schedule.json'), 'utf8')).days;
+const outD = path.join(C, 'build', 'days'), outS = path.join(C, 'build', 'sql');
+fs.mkdirSync(outD, { recursive: true }); fs.mkdirSync(outS, { recursive: true });
+const q = s => "'" + String(s).replace(/'/g, "''") + "'";
+let n = 0;
+for (const [day, id] of Object.entries(sched)) {
+  const p = JSON.parse(fs.readFileSync(path.join(C, 'puzzles', id + '.json'), 'utf8'));
+  const pub = W.AscentSolver.publishable(p);
+  if (!pub.analysis.summit) { console.log(`day ${day} (${id}): NOT SOLVABLE, skipped`); continue; }
+  fs.writeFileSync(path.join(outD, `${day}.json`), JSON.stringify({ day: +day, puzzle: pub.public, masks: Object.fromEntries(pub.names.map(x => [x.name, [x.answer_id, x.name, x.mask]])), solutions: pub.solutions }));
+  const sql = [`-- Ascent day ${day}: ${id} (${p.category}). Built by tools/ascent/build.cjs. Safe to run again.`, 'begin;',
+    `do $$ begin if ${day} <= private.ascent_latest_day() then raise exception 'day ${day} has already begun: not changed'; end if; end $$;`,
+    `insert into public.ascent_puzzles (id, version, data, note) select ${q(id)}, coalesce(max(version), 0) + 1, ${q(JSON.stringify(p))}::jsonb, 'loaded by build.cjs' from public.ascent_puzzles where id = ${q(id)} having not exists (select 1 from public.ascent_puzzles where id = ${q(id)} and data = ${q(JSON.stringify(p))}::jsonb);`,
+    `delete from public.ascent_days where day = ${day};`,
+    `insert into public.ascent_days (day, puzzle_id, version, public, solutions) select ${day}, ${q(id)}, max(version), ${q(JSON.stringify(pub.public))}::jsonb, ${q(JSON.stringify(pub.solutions))}::jsonb from public.ascent_puzzles where id = ${q(id)};`,
+    `insert into public.ascent_names (day, key, answer_id, name, mask, canon) select ${day}, private.norm(x->>0), (x->>1)::int, x->>0, (x->>2)::int, (x->>3)::boolean from jsonb_array_elements(${q(JSON.stringify(pub.names.map(x => [x.name, x.answer_id, x.mask, x.name === x.canon])))}::jsonb) x where private.norm(x->>0) <> '' on conflict (day, key) do nothing;`,
+    'commit;'];
+  fs.writeFileSync(path.join(outS, `day_${String(day).padStart(3, '0')}.sql`), sql.join('\n') + '\n'); n++;
+}
+console.log(`built ${n} Ascent days into content/ascent/build`);

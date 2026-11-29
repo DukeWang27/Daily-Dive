@@ -20,3 +20,6 @@ content/kb/lexicon.json
 # Editorial research and brainstorms (private, like content/curated)
 content/research/
 content/editorial/
+
+# Ascent puzzles and answer banks (private: publishing them would spoil future days)
+content/ascent/

@@ -139,6 +139,7 @@
     for (let i = 0; i < 2; i++) {
       const s = i ? 1 : -1, root = [hx + HIP[i][0], hy + HIP[i][1]], f = W(r.feet[i][0], r.feet[i][1]);
       const k = ik(root[0], root[1], f[0], f[1], LEG[0], LEG[1], s);
+      if (stand) { k.end = [f[0], f[1]]; k.joint = [(root[0] + f[0]) / 2 + s * 0.4, (root[1] + f[1]) / 2]; }   // standing: legs straight
       drawLimb(g, root, k.joint, k.end, C.pants[0], C.pants[1], 2);
       px(g, Math.round(k.joint[0]) + (s > 0 ? 1 : 0), Math.round(k.joint[1]), C.pants[2]);   // knee catches the light
       const bx = Math.round(k.end[0]), by = Math.round(k.end[1]);

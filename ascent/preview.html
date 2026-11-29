@@ -35,7 +35,7 @@
   <button id="repeat">Repeat pick</button>
   <button id="summit">Summit</button>
   <select id="jump" aria-label="Jump to a zone">
-    <option value="">Jump to…</option>
+    <option value="">Jump to...</option>
     <option value="0">Base camp 0 m</option>
     <option value="1700">Lower 1,700 m</option>
     <option value="3200">Middle 3,200 m</option>
@@ -85,7 +85,8 @@
     state.busy = true; sync();
     const from = state.alt;
     state.gains.push(to - from);
-    await scene.climb(from, to, { holds, onHold: i => { state.held++; state.alt = Math.min(6000, from + (state.held - Math.round(from / 1000)) * 1000); sync(); } });
+    let k = 0;
+    await scene.climb(from, to, { holds, onHold: () => { k++; state.held = Math.min(6, state.held + 1); state.alt = Math.min(to, from + k * 1000); sync(); } });
     state.alt = to; sync();
     if (to >= 6000) await scene.summit();
     state.busy = false; sync();
@@ -106,6 +107,11 @@
     AscentScene.drawCard(g, c.width, c.height, { altitude: state.alt, gains, summit: state.alt >= 6000 });
   };
   addEventListener("resize", () => scene && scene.resize());
+  // Tap the scene (or press space) to hurry the animation that is playing.
+  $("#frame").addEventListener("pointerdown", () => scene && scene.hurry());
+  addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); scene && scene.hurry(); } });
+  // ?inset=top,bottom simulates the game's UI covering part of the screen.
+  if (params.get("inset")) { const [t, b] = params.get("inset").split(",").map(Number); setTimeout(() => scene.setInset({ top: t, bottom: b }), 0); }
   make();
 </script>
 </body>

@@ -37,7 +37,7 @@
 
   // Timing of a scored climb: each hold strike, and each 1,000 m of climbing. A +3,000 m pick (three holds) takes
   // 3 x (0.3 + 0.8) + 0.2 (re-planting the trailing axe) = 3.5 s; the summit celebration about 3.2 s.
-  const PACE = { strike: 0.3, pitch: 0.8 };
+  const PACE = { strike: 0.3, pitch: 0.78 };
   const ZONES = [
     { id: "base", name: "Base Camp", from: 0 },
     { id: "lower", name: "Lower Mountain", from: 1000 },
@@ -165,7 +165,7 @@
     const gTop = new Int16Array(WW); for (let x = 0; x < WW; x++) gTop[x] = groundY(x);
     for (let y = TY; y < WH; y++) {
       const m = altOf(y), L = EL[y], R = ER[y], rx = routeX(m), cover = table(SNOW_COVER, m), iceC = table(ICE_COVER, m), wr = table(WARM_ROCK, m);
-      const warm = smooth(3600, 6100, m), cool = 1 - smooth(0, 2600, m), gw = 2.2 + 2.6 * vnoise(y * 0.035, 0, 15), gSnow = vnoise(y * 0.07, 3, 19) > 0.72;
+      const warm = smooth(3600, 6100, m), cool = 1 - smooth(0, 2600, m), gw = 2.2 + 2.6 * vnoise(y * 0.035, 0, 15), gSnow = false;
       for (let x = 0; x < WW; x++) {
         const ground = y >= gTop[x];
         if (!ground && !(x >= L && x <= R)) continue;
@@ -186,12 +186,12 @@
         const cap = -CHc * (0.05 + 0.42 * cr3) + (vnoise(x * 0.35, y * 0.1, 23) - 0.5) * 1.6;
         const snowCell = cr2 < cover || m < 160, fullSnow = cr2 < cover - 0.42 || m < 160;
         let R0, v;
-        if (dg < gw && m > 600 && m < 5990) {
+        if (dg < gw * smooth(520, 820, m) * (1 - smooth(5700, 5930, m))) {
           // The gully: a runnel of water ice, streaked, with old snow lodged in it here and there.
           if (gSnow) { R0 = P.snow; v = 0.5 + 0.3 * u; }
           else { R0 = P.ice; v = 0.4 + 0.25 * u + (1 - dg / gw) * 0.18 + (fbm(x * 0.5, y * 0.03, 16, 2) - 0.5) * 0.5 + (m > 4000 ? 0.08 : 0); }
         } else if (icy > 1.03 && m > 500) {
-          R0 = P.ice; v = 0.22 + 0.45 * u + (fbm(x * 0.25, y * 0.02, 17, 2) - 0.5) * 0.55 + (c.edge < 1.2 ? -0.15 : 0);
+          R0 = P.ice; v = 0.22 + 0.45 * u + (fbm(x * 0.25, y * 0.02, 17, 2) - 0.5) * 0.55 + (c.edge < 1 ? -0.07 : 0);
         } else if (snowCell && (fullSnow || c.oy < cap)) {
           R0 = P.snow;
           v = 0.36 + 0.55 * Math.pow(u, 0.75) + (cr - 0.5) * 0.18 + (n2 - 0.5) * 0.08;
@@ -313,22 +313,20 @@
       for (let k = 0; k <= 1; k += 0.006) {
         const m = lerp(m0, m1, k), y = yOf(m), x = lerp(x0, x1, k) + Math.sin(k * 9 + seed) * 6 + Math.sin(k * 23 + seed) * 2;
         const [L, R] = faceAt(y); if (x < L + 2 || x > R - 2) { pr = null; continue; }
-        rect(g, x - w, y, w * 2 + 1, 1, "#5ba3d4"); px(g, x - w, y, "#3a7fb4"); px(g, x + w, y, "#c6ecfa");
+        const ww = w + (vnoise(k * 40, seed, 5) > 0.6 ? 1 : 0) + (vnoise(k * 90, seed, 6) > 0.8 ? 1 : 0);
+        rect(g, x - ww, y, ww * 2 + 1, 1, "#5ba3d4"); px(g, x - ww, y, "#2c6a9a"); px(g, x + ww, y, "#c6ecfa"); px(g, x + ww - 1, y, "#8bc8e9");
         if (hash(Math.round(x), Math.round(y), seed) > 0.7) px(g, x, y, "#f0fbff"); else px(g, x + 1, y, "#8bc8e9");
         pr = [x, y];
       }
     };
-    stream(2240, CX - 58, 1180, routeX(1180) - 5, 1, 1);
-    stream(2140, CX + 60, 1600, routeX(1600) + 5, 4, 1);
+    stream(2240, CX - 58, 1180, routeX(1180) - 5, 1, 1.5);
+    stream(2140, CX + 60, 1600, routeX(1600) + 5, 4, 1.5);
     // Ledges the mountain goats stand on (the goats are live).
     for (const gt of GOATS) {
-      // Each goat stands on a ledge of dark rock, so its white coat reads against it.
+      // Each goat stands on a narrow ledge, a dark band of rock under a lip of snow.
       const y = Math.round(yOf(gt.m)) + 1, x = Math.round(routeX(gt.m) + gt.dx);
-      poly(g, [[x - 11, y], [x + 11, y], [x + 8, y + 5], [x - 7, y + 6]], "#262a39");
-      line(g, x - 11, y, x + 11, y, "#e9f1fa"); line(g, x - 9, y + 1, x + 9, y + 1, "#5d6680");
-      poly(g, [[x - 9, y], [x - 6, y - 7], [x + 1, y - 9], [x + 9, y - 6], [x + 11, y]], "#3a3f53");
-      line(g, x - 6, y - 7, x + 1, y - 9, "#6a7390"); line(g, x + 1, y - 9, x + 9, y - 6, "#8a93ab");
-      rect(g, x - 5, y - 8, 4, 1, "#eef4fb");
+      poly(g, [[x - 12, y], [x + 12, y], [x + 9, y + 4], [x - 8, y + 5]], "#262a39");
+      line(g, x - 12, y, x + 12, y, "#eef4fb"); line(g, x - 10, y + 1, x + 10, y + 1, "#5d6680");
     }
 
     // ===== Middle mountain (2,500-3,999 m) =====
@@ -347,8 +345,6 @@
         if (col > 0.6) { const by = y0 + Math.round(len * (0.3 + col * 0.5)); ell(g, x, by, 1.5, 3, "#c6ecfa"); px(g, x, by - 2, "#f0fbff"); }
         const tipY = Math.round(y0 + len); for (let j = 0; j < 3; j++) px(g, x, tipY + j, j < 2 ? "#8bc8e9" : "#c6ecfa");
       }
-      // The foot: a cone of ice where the water hit the ledge.
-      ell(g, (xa + xb) / 2, y1 + 2, (xb - xa) / 2 + 4, 4, "#8bc8e9"); ell(g, (xa + xb) / 2 + 1, y1 + 1, (xb - xa) / 2, 2.5, "#c6ecfa");
     };
     fall(3740, 2760, routeX(3200) + 13, routeX(3200) + 44, 21);
     fall(3060, 2620, routeX(2850) - 46, routeX(2850) - 26, 22);
@@ -373,53 +369,34 @@
     // ===== Upper mountain (4,000-5,499 m) =====
     // A hanging glacier on the right: seracs, and crevasses that drop into blue darkness.
     const glacier = (m0, m1, side, seed) => {
-      const ya = Math.round(yOf(m1)), yb = Math.round(yOf(m0));
+      // A hanging glacier clinging to one side of the buttress: a snow-capped shelf of ice broken into serac blocks,
+      // split by a few deep crevasses, ending in an ice cliff hung with icicles.
+      const ya = Math.round(yOf(m1)), yb = Math.round(yOf(m0)), rr = rng(seed);
+      const cracks = [0.3, 0.62].map(k => ({ y: lerp(ya, yb, k) + (rr() - 0.5) * 4, tilt: (rr() - 0.5) * 0.35 }));
       for (let y = ya; y <= yb; y++) {
-        const [L, R] = faceAt(y), rx = routeX(altOf(y)), k = (y - ya) / (yb - ya), bulge = Math.sin(k * Math.PI);
-        const xa = side > 0 ? rx + 13 : L + 2, xb = side > 0 ? R - 1 : rx - 13;
-        for (let x = Math.round(xa); x <= xb; x++) {
-          const n = fbm(x * 0.07, y * 0.09, seed, 2), edgeIn = side > 0 ? x - xa : xb - x;
-          if (edgeIn < (1 - bulge) * 8 + n * 4) continue;
-          const v = 0.55 + 0.4 * ((x - xa) / Math.max(1, xb - xa)) * (side > 0 ? 1 : 0.6) + (n - 0.5) * 0.4;
-          px(g, x, y, css(shade(P.snow, clamp(v), x, y)));
+        const [L, R] = faceAt(y), rx = routeX(altOf(y)), k = (y - ya) / (yb - ya);
+        const inner = side > 0 ? rx + 13 + Math.round((1 - Math.sin(k * Math.PI)) * 10) : rx - 13 - Math.round((1 - Math.sin(k * Math.PI)) * 10);
+        const xa = side > 0 ? inner : Math.ceil(L) + 1, xb = side > 0 ? Math.floor(R) - 1 : inner;
+        for (let x = xa; x <= xb; x++) {
+          const u = (x - L) / Math.max(1, R - L), col = Math.floor((x + Math.floor(y / 9) * 3) / 6), cb = hash(col, Math.floor(y / 9), seed);
+          const topCap = (y - ya) < 3 + vnoise(x * 0.2, 0, seed) * 3;
+          let R0 = P.ice, v = 0.5 + 0.4 * u + (cb - 0.5) * 0.3 + (fbm(x * 0.3, y * 0.05, seed, 2) - 0.5) * 0.3;
+          if (topCap || (y % 9 === 0 && cb > 0.4)) { R0 = P.snow; v = 0.6 + 0.4 * u; }        // snow on the shelf and on each block
+          if ((x + Math.floor(y / 9) * 3) % 6 === 0) v -= 0.25;                               // the joints between blocks
+          for (const c of cracks) {
+            const cy = c.y + (x - xa) * c.tilt, d = y - cy, w = 2.5 + 1.5 * Math.sin((x - xa) / Math.max(1, xb - xa) * Math.PI);
+            if (d >= -1 && d < 0) { R0 = P.snow; v = 1; }                                       // the crevasse's lit lip
+            else if (d >= 0 && d < w) { R0 = P.ice; v = d < 1 ? 0.35 : 0.02 + (w - d) * 0.04; } // blue walls into darkness
+          }
+          px(g, x, y, css(shade(R0, clamp(v), x, y)));
         }
-      }
-      // Crevasses: a few long, lens-shaped cracks, a lit lip above, blue ice walls inside falling to darkness.
-      const rr = rng(seed);
-      for (let c = 0; c < 3; c++) {
-        const y = Math.round(lerp(ya + 8, yb - 8, (c + 0.5) / 3) + (rr() - 0.5) * 6);
-        const [L, R] = faceAt(y), rx = routeX(altOf(y));
-        const xa = (side > 0 ? rx + 16 : L + 5) + rr() * 6, xb = (side > 0 ? R - 4 : rx - 16) - rr() * 6, len = xb - xa;
-        if (len < 8) continue;
-        let yy = y; const tilt = (rr() - 0.5) * 0.25;
-        for (let x = Math.round(xa); x < xb; x++) {
-          const k = (x - xa) / len, w = Math.round(Math.sin(k * Math.PI) * (2.5 + rr() * 0.6) + 0.3);
-          yy += tilt + (rr() - 0.5) * 0.5;
-          const yi = Math.round(yy);
-          if (w <= 0) { px(g, x, yi, "#5a7fb0"); continue; }
-          px(g, x, yi - 1, "#ffffff");
-          for (let j = 0; j < w + 1; j++) px(g, x, yi + j, j === 0 ? "#8bc8e9" : j === 1 ? "#3a7fb4" : j === w ? "#0b1d38" : "#173f68");
-          px(g, x, yi + w + 1, "#c6d6ec");
-        }
-      }
-      // Serac blocks hanging at the glacier's lower lip.
-      for (let k = 0; k < 9; k++) {
-        const y = yb - 2 - Math.round(rr() * 4), [L, R] = faceAt(y), rx = routeX(altOf(y));
-        const x = side > 0 ? lerp(rx + 18, R - 6, k / 8) : lerp(L + 6, rx - 18, k / 8), w = 3 + Math.round(rr() * 3), h = 3 + Math.round(rr() * 4);
-        rect(g, x, y, w, h, "#c6ecfa"); rect(g, x, y, 1, h, "#5ba3d4"); rect(g, x, y, w, 1, "#ffffff"); px(g, x + w - 1, y + h - 1, "#8bc8e9");
+        if (y === yb) for (let x = xa; x <= xb; x++) { const L2 = 1 + Math.round(hash(x, seed, 4) * 6); for (let j = 1; j <= L2; j++) px(g, x, y + j, j === L2 ? "#ffffff" : j > L2 / 2 ? "#c6ecfa" : "#5ba3d4"); }
       }
     };
     glacier(4300, 4680, 1, 51);
     glacier(4960, 5230, -1, 52);
 
     // ===== Near the summit (5,500-5,999 m) =====
-    // Cornices: lips of wind-blown snow curling out over the edges, a shadow under each.
-    for (let m = 5480; m < 5960; m += 60 + hash(m, 1, 9) * 50) {
-      const y = Math.round(yOf(m)), [L, R] = faceAt(y), side = hash(m, 2, 9) < 0.5 ? -1 : 1, x = side > 0 ? R : L, w = 5 + Math.round(hash(m, 3, 9) * 4);
-      poly(g, [[x - side * 6, y - 2], [x + side * w * 0.6, y - 2], [x + side * w, y], [x + side * w * 0.7, y + 1], [x, y + 2], [x - side * 6, y + 1]], "#eef4fb");
-      line(g, x - side * 5, y - 2, x + side * w * 0.6, y - 2, "#ffffff");
-      line(g, x + side * w * 0.7, y + 2, x - side * 2, y + 3, "#8ea3c8");
-    }
     // The old summit register: a stone cairn on a ledge, a rusted tin, and a string of prayer flags frozen stiff.
     {
       const m = CAIRN.m, y = Math.round(yOf(m)), x = Math.round(routeX(m) + CAIRN.dx);
@@ -467,12 +444,15 @@
       const top = ridge[mx + 2], slope = ridge[mx + 4] - ridge[mx], yTop = Math.round(myOf(top));
       for (let y = Math.max(0, yTop); y < MH; y++) {
         const m = (MY0 - y) / (PXM * MP), depth = top - m;
-        const n = fbm(mx * 0.06, y * 0.05, 63, 3), streak = fbm(mx * 0.14, y * 0.02, 64, 3), n2 = vnoise(mx * 0.3, y * 0.2, 65);
+        const n = fbm(mx * 0.06, y * 0.05, 63, 3), streak = fbm(mx * 0.11, y * 0.045, 64, 3), n2 = vnoise(mx * 0.3, y * 0.2, 65);
         // Which way this bit of slope faces: down to the right faces the sun. Couloirs (streaks) break it up.
-        const lit = slope < -4 ? 1 : slope > 4 ? 0 : 0.5, face = clamp(lit + (streak - 0.5) * 1.2);
+        const lit = slope < -4 ? 1 : slope > 4 ? 0 : 0.5, face = clamp(lit + (streak - 0.5) * 0.8);
         const tree = 650 + (n - 0.5) * 500, snowL = 1300 + (n - 0.5) * 700;
         let R0, v;
-        if (m < tree) {
+        if (m < 70 + (n - 0.5) * 80) {
+          // The valley floor far below: snow under a morning haze.
+          R0 = P.mSnow; v = 0.62 + (fbm(mx * 0.02, y * 0.15, 66, 2) - 0.5) * 0.25;
+        } else if (m < tree) {
           const tip = ((y + Math.floor(hash(mx, 0, 65) * 4)) % 4) < 4 - Math.abs((mx % 4) - 2) * 2;
           R0 = P.mForest; v = 0.25 + face * 0.4 + (tip ? 0.12 : -0.1);
           if (n2 > 0.86 || m < 40) { R0 = P.mSnow; v = 0.5 + face * 0.3; }
@@ -483,7 +463,7 @@
         }
         if (y - yTop < 2 && lit > 0.5) v += 0.35;
         let col = shade(R0, clamp(v), mx, y);
-        col = mixc(col, HAZE, 0.3);
+        col = mixc(col, HAZE, 0.3 + 0.35 * (1 - smooth(0, 900, m)));
         d[y * MW + mx] = pack(col);
       }
     }
@@ -534,18 +514,19 @@
     rows.forEach(([base, r0, r1], ri) => {
       let x = 0;
       while (x < CW) {
-        const rad = r0 + r() * (r1 - r0), cx = x + rad * 0.8, cy = base + (r() - 0.5) * rad * 0.4;
-        for (let dx = -Math.ceil(rad); dx <= rad; dx++) {
-          const xx = ((Math.round(cx + dx) % CW) + CW) % CW, h = Math.sqrt(Math.max(0, rad * rad - dx * dx)), top = Math.round(cy - h);
-          for (let y = Math.max(0, top); y < CH; y++) { const i = y * CW + xx; owner[i] = ri; dist[i] = (y - top) / (rad + 4) + (ri < 2 ? 0.4 : 0); }
+        // Billows are wide and low: flattened domes, varied in size, some heaped up on others.
+        const rad = (r0 + r() * (r1 - r0)) * (r() < 0.15 ? 1.6 : 1), rx = rad * (1.6 + r() * 0.8), cx = x + rx * 0.7, cy = base + (r() - 0.5) * rad * 0.5;
+        for (let dx = -Math.ceil(rx); dx <= rx; dx++) {
+          const xx = ((Math.round(cx + dx) % CW) + CW) % CW, h = rad * Math.sqrt(Math.max(0, 1 - (dx / rx) ** 2)), top = Math.round(cy - h);
+          for (let y = Math.max(0, top); y < CH; y++) { const i = y * CW + xx; owner[i] = ri; dist[i] = (y - top) / (rad * 2.4 + 4) + (ri < 2 ? 0.3 : 0); }
         }
-        x += rad * (1.1 + r() * 0.6);
+        x += rx * (0.9 + r() * 0.7);
       }
     });
     for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
       const i = y * CW + x; if (owner[i] < 0) continue;
       const far = 1 - owner[i] / (rows.length - 1);
-      let v = 1 - dist[i] * 0.85 - (fbm(x * 0.05, y * 0.08, 34, 2) - 0.5) * 0.3 - far * 0.15;
+      let v = 1 - dist[i] * 0.75 - (fbm(x * 0.05, y * 0.08, 34, 2) - 0.5) * 0.25 - far * 0.1;
       d[i] = pack(mixc(shade(lit, clamp(v), x, y), hex("#e6cfd2"), far * 0.45));
     }
     g.putImageData(img, 0, 0);
@@ -554,11 +535,11 @@
   // A loose bank of cloud, drifting past the upper mountain: billows on a flat base, lit from above.
   function paintBank(seed, w, h, warm) {
     const cv = canvas(w, h), g = cv.getContext("2d"), img = g.createImageData(w, h), d = new Uint32Array(img.data.buffer), r = rng(seed);
-    const baseY = h * 0.82, puffs = Array.from({ length: 9 }, (_, i) => { const k = (i + 0.5) / 9; return { x: w * (0.08 + 0.84 * k), y: baseY - 2, r: h * (0.2 + 0.5 * Math.sin(k * Math.PI) * (0.6 + r() * 0.4)) }; });
+    const baseY = h * 0.82, puffs = Array.from({ length: 9 }, (_, i) => { const k = (i + 0.5) / 9; return { x: w * (0.1 + 0.8 * k), y: baseY - 2, r: Math.min(w * (0.5 - Math.abs(k - 0.5)) / 1.9, h * (0.2 + 0.6 * Math.sin(k * Math.PI) * (0.6 + r() * 0.4))) }; });
     const cols = ramp(warm ? ["#a99abf", "#cdb9c9", "#f0d8c8", "#fff2e2"] : ["#9aa9c8", "#bac7de", "#d8e2ef", "#f4f8fc"]);
     for (let y = 0; y < Math.ceil(baseY); y++) for (let x = 0; x < w; x++) {
       let top = 1e9;
-      for (const p of puffs) { const dx = x - p.x; if (Math.abs(dx) < p.r) top = Math.min(top, p.y - Math.sqrt(p.r * p.r - dx * dx)); }
+      for (const p of puffs) { const dx = (x - p.x) / 1.9; if (Math.abs(dx) < p.r) top = Math.min(top, p.y - Math.sqrt(p.r * p.r - dx * dx) * 0.8); }
       if (y < top) continue;
       const v = clamp(0.95 - (y - top) * 0.06 - (y / baseY) * 0.45 + (fbm(x * 0.1, y * 0.1, seed, 2) - 0.5) * 0.3);
       d[y * w + x] = pack(shade(cols, v, x, y));
@@ -633,7 +614,7 @@
       const panoK = camMode === "pano" ? 1 : 0, t = bandTop(), b = bandBot(), band = Math.max(40, vh - t - b);
       // The hips sit 60% down an uncovered picture, about 42% down a band between UI (so the head is near its upper
       // third); lower still for the summit's panorama, so the sky opens above.
-      const f = (t || b ? 0.42 : 0.6) + 0.12 * panoK, sy = t + band * f;
+      const f = (t || b ? 0.42 : 0.6) + 0.06 * panoK, sy = t + band * f;
       // Keep the valley floor from filling the bottom of the band at base camp.
       return { x: clamp(rig.hip[0], vw / 2 - 20, WW - vw / 2 + 20), y: Math.min(rig.hip[1] - (sy - vh / 2), GY + 46 - (vh - b) + vh / 2) };
     };
@@ -642,7 +623,7 @@
       const T = camTarget();
       if (reduce || camMode === "snap") { cam.x = T.x; cam.y = T.y; cam.vx = cam.vy = 0; return; }
       if (rush > 1) { const k = Math.min(1, dt * 14); cam.x += (T.x - cam.x) * k; cam.y += (T.y - cam.y) * k; cam.vx = cam.vy = 0; return; }
-      const w = camMode === "pano" ? 2.2 : 5.5;
+      const w = camMode === "pano" ? 2.2 : busy ? 10 : 5.5;
       for (const k of ["x", "y"]) { const v = k === "x" ? "vx" : "vy"; const a = w * w * (T[k] - cam[k]) - 2 * w * cam[v]; cam[v] += a * dt; cam[k] += cam[v] * dt; }
     }
 
@@ -712,9 +693,10 @@
     // one move runs into the next), the lead axe flicks up and bites, the feet follow one after the other.
     function quick(i, x1, y1, T, o = {}) {
       const s = S(i), H0 = rig.hands[i].slice(), hip0 = rig.hip.slice(), F0 = rig.feet.map(f => f.slice());
-      const HT = [x1 + s * 5, y1 - 18], FT = [[x1 - 5, y1 + 11], [x1 + 5, y1 + 11]], ax = rig.axes[i];
+      const HT = [x1 + s * 5, y1 - 18], FT = [[x1 - 5, y1 + 8], [x1 + 5, y1 + 8]], ax = rig.axes[i];
       let struck = false; const kicked = [false, false];
-      const fw = i ? [[0.55, 0.92], [0.25, 0.62]] : [[0.25, 0.62], [0.55, 0.92]];
+      // The feet step a little ahead of the hips (knees stay bent), one then the other.
+      const fw = i ? [[0.45, 0.82], [0.08, 0.45]] : [[0.08, 0.45], [0.45, 0.82]];
       return tween(T, u => {
         if (u < 0.55) {
           const k = u / 0.55, e = ease(k);
@@ -793,11 +775,12 @@
     // Bring the trailing hand back up level with the other: a short tap, so the climber always rests with both axes high.
     function settle() {
       const i = rig.hands[0][1] > rig.hands[1][1] ? 0 : 1, s = S(i), H0 = rig.hands[i].slice(), ax = rig.axes[i];
-      const HT = [rig.hip[0] + s * 5, rig.hip[1] - 17];
+      const HT = [rig.hip[0] + s * 5, rig.hip[1] - 17], F0 = rig.feet.map(f => f.slice()), FT = [[rig.hip[0] - 5, rig.hip[1] + 11], [rig.hip[0] + 5, rig.hip[1] + 11]];
       if (Math.hypot(H0[0] - HT[0], H0[1] - HT[1]) < 2) return Promise.resolve();
       let hit = false;
       return tween(0.2, u => {
         const e = ease(u);
+        for (let f = 0; f < 2; f++) { rig.feet[f][0] = lerp(F0[f][0], FT[f][0], e); rig.feet[f][1] = lerp(F0[f][1], FT[f][1], e); }
         rig.hands[i][0] = lerp(H0[0], HT[0], e) + s * 2 * Math.sin(Math.PI * e); rig.hands[i][1] = lerp(H0[1], HT[1], e) - 2 * Math.sin(Math.PI * e);
         ax.a = angFor(i, u < 0.75 ? lerp(PLANT, COCK, Math.sin(Math.PI * u / 0.75)) : PLANT); ax.len = u < 0.75 ? lerp(7, 4.5, Math.sin(Math.PI * u / 0.75)) : 7;
         rig.lean *= 0.9;
@@ -918,12 +901,14 @@
 
       // ----- Far ranges and great peaks -----
       const tile = (img, x, y) => { const w = img.width; let xx = ((x % w) + w) % w - w; for (; xx < vw; xx += w) g.drawImage(img, Math.round(xx), Math.round(y)); };
-      tile(far, -(cam.x - CX) * 0.08 - 300, cy + (ca - 2600) * 0.011 - FH + 50);
-      tile(peaks, -(cam.x - CX) * 0.15 - 520, cy + (ca - 3300) * 0.028 - FH + 100);
+      // Below each strip its own haze carries on down, so no bare sky shows beneath the ranges.
+      const farY = Math.round(cy + (ca - 2600) * 0.011 - FH + 72), peakY = Math.round(cy + (ca - 3300) * 0.028 - FH + 122);
+      tile(far, -(cam.x - CX) * 0.08 - 300, farY); g.fillStyle = "#c3d0e8"; g.fillRect(0, farY + FH - 1, vw, vh);
+      tile(peaks, -(cam.x - CX) * 0.15 - 520, peakY); g.fillStyle = "#c6bdd5"; g.fillRect(0, peakY + FH - 1, vw, vh);
       // ----- The sea of cloud: it rises into view on the upper mountain and lies far below at the top -----
-      const seaK = smooth(4700, 5400, ca);
+      const seaK = smooth(4200, 4900, ca);
       if (seaK > 0.01) {
-        const syy = Math.round(cy + (ca - 5150) * 0.05 + 12), drift = reduce ? 0 : t * 1.6;
+        const syy = Math.round(cy + (ca - 5150) * 0.05 + 34), drift = reduce ? 0 : t * 1.6;
         g.globalAlpha = seaK; tile(sea, -(cam.x - CX) * 0.3 - drift, syy); g.fillStyle = "#857fae"; g.fillRect(0, syy + CH - 1, vw, vh); g.globalAlpha = 1;
       }
 
@@ -1023,7 +1008,7 @@
       const mist = smooth(4100, 4600, ca) * (1 - smooth(4900, 5400, ca));
       if (mist > 0.02 && !low) {
         const b = banks[1], bx = ((t * 9) % (vw + b.width * 2)) - b.width;
-        g.globalAlpha = 0.7 * mist; g.drawImage(b, Math.round(reduce ? vw * 0.1 : bx), Math.round(cy + 30)); g.globalAlpha = 0.55 * mist; g.drawImage(banks[0], Math.round(reduce ? vw * 0.6 : vw - bx * 0.7), Math.round(cy - 80)); g.globalAlpha = 1;
+        g.globalAlpha = 0.5 * mist; g.drawImage(b, Math.round(reduce ? vw * 0.1 : bx), Math.round(cy + 30)); g.globalAlpha = 0.4 * mist; g.drawImage(banks[0], Math.round(reduce ? vw * 0.6 : vw - bx * 0.7), Math.round(cy - 80)); g.globalAlpha = 1;
       }
       // Golden light washing over everything at the top.
       if (golden > 0.01) { g.save(); g.globalCompositeOperation = "soft-light"; g.globalAlpha = 0.35 * golden; g.fillStyle = "#ffb85c"; g.fillRect(0, 0, vw, vh); g.restore(); }
@@ -1164,9 +1149,9 @@
       },
       // The UI covers top/bottom CSS pixels of the canvas: frame the climber in the band between.
       setInset(o = {}) { inset = { top: Math.max(0, +o.top || 0), bottom: Math.max(0, +o.bottom || 0) }; if (!busy) { const T = camTarget(); cam.x = T.x; cam.y = T.y; cam.vx = cam.vy = 0; } wake(); },
-      // Finish whatever climb()/summit() is running in about 0.3 s: the scene's clock runs 12 times faster until it
+      // Finish whatever climb()/summit() is running in about 0.3 s: the scene's clock runs 20 times faster until it
       // resolves. Every onHold still fires, in order.
-      hurry() { if (busy > 0) rush = 12; },
+      hurry() { if (busy > 0) rush = 20; },
       get altitude() { return alt; },
       get busy() { return busy > 0; },
       perf() { const f = perf.frames.slice().sort((a, b) => a - b); return { frames: perf.n, avg: +(perf.sum / Math.max(1, perf.n)).toFixed(3), p95: +(f[Math.floor(f.length * 0.95)] || 0).toFixed(3), max: +perf.max.toFixed(3), paintMs: +paintMs.toFixed(1), scale: PS, view: [vw, vh] }; },
@@ -1182,29 +1167,32 @@
   }
 
   // A mountain goat (Oreamnos americanus): shaggy white coat, black horns and hooves, a beard. Faces dir.
-  function drawGoat(g, x, y, gt, t) {
-    const d = gt.dir, ph = t * 0.6 + gt.ph, graze = Math.sin(ph) > 0.25, flick = Math.sin(t * 3.3 + gt.ph * 5) > 0.93;
-    x = Math.round(x); y = Math.round(y);
-    const W = "#f6f4ec", S2 = "#cfc9bb", O = "#6f6a66", K = "#17161a";
-    const X = dx => x + dx * d;   // facing: +dx is forward
-    if (gt.lie) {
-      rect(g, x - 4, y - 4, 9, 4, O); rect(g, x - 3, y - 4, 7, 3, W); rect(g, x - 3, y - 2, 7, 1, S2);
-      const hy = y - 6 - (Math.sin(ph * 0.7) > 0.6 ? 1 : 0), hx = X(4);
-      rect(g, Math.min(hx, X(5)), hy, 2, 3, W); px(g, X(6), hy + 1, W); px(g, hx, hy - 1, K); px(g, X(3), hy - 1, K); px(g, X(6), hy + 2, S2);
-      return;
+  // Sprites (facing right): W coat, S shaded coat, k horn/hoof, o muzzle, s beard. Each gets a dark outline so it
+  // reads against snow as well as rock.
+  const GOAT = {
+    stand: ["...........k..", "..........kk..", ".........WWW..", ".........WWWo.", "..WWW...WWWW..", ".WWWWWWWWWW...", "WWWWWWWWWWW...", "SWWWWWWWWWSs..", ".SSWWWWWSS.s..", ".S.S...S.S....", ".k.k...k.k...."],
+    graze: ["..............", "..............", "..............", "..............", "..WWW.........", ".WWWWWWWWW....", "WWWWWWWWWWWk..", "SWWWWWWWWWWWk.", ".SSWWWWWSSWWW.", ".S.S...S.SsWo.", ".k.k...k.k...."],
+    lie: ["..............", "..............", "..............", "..............", "..............", "..........k...", ".........kk...", "........WWW...", "..WWWWWWWWWWo.", ".WWWWWWWWWWs..", "SSSSSSSSSSS..."],
+  };
+  const GOAT_C = { W: "#f6f4ec", S: "#c9c3b4", k: "#17161a", o: "#5a5552", s: "#ddd8cc" };
+  function goatSprite(rows) {
+    const h = rows.length, w = rows[0].length, c = canvas(w + 2, h + 2), g = c.getContext("2d"), f = canvas(w + 2, h + 2), fg = f.getContext("2d");
+    const on = (x, y) => y >= 0 && y < h && x >= 0 && x < w && rows[y][x] !== ".";
+    for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
+      if (on(x, y)) { g.fillStyle = GOAT_C[rows[y][x]]; g.fillRect(x + 1, y + 1, 1, 1); }
+      else if (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) { g.fillStyle = "rgba(40,38,48,0.85)"; g.fillRect(x + 1, y + 1, 1, 1); }
     }
-    // Legs, then a shaggy body with its shoulder hump, the beard and the backswept black horns.
-    for (const lx of [-3, -2, 2, 3]) { rect(g, X(lx), y - 3, 1, 3, S2); px(g, X(lx), y - 1, K); }
-    rect(g, Math.min(X(-4), X(4)), y - 7, 9, 5, O);
-    rect(g, Math.min(X(-4), X(4)) + 1, y - 7, 7, 4, W); px(g, X(-4), y - 6, W); px(g, X(4), y - 6, W);
-    rect(g, Math.min(X(-3), X(3)), y - 4, 7, 1, S2);
-    px(g, X(2), y - 8, W); px(g, X(1), y - 8, W);                           // the hump
-    const hx = X(5), hy = graze ? y - 4 : y - 9;
-    rect(g, Math.min(hx, X(6)), hy, 2, 3, W); px(g, X(7), hy + (graze ? 2 : 1), W);
-    px(g, X(6), hy + 3, S2); px(g, X(5), hy + 3, S2);                       // beard
-    px(g, hx, hy - 1, K); px(g, X(4), hy - 2, K);                           // horns
-    if (!graze) px(g, X(7), hy + 1, O);
-    px(g, X(-5), y - 7 + (flick ? -1 : 0), W);                              // tail
+    fg.translate(w + 2, 0); fg.scale(-1, 1); fg.drawImage(c, 0, 0);
+    return { r: c, l: f, w: w + 2, h: h + 2 };
+  }
+  let GS = null;
+  function drawGoat(g, x, y, gt, t) {
+    if (!GS) GS = { stand: goatSprite(GOAT.stand), graze: goatSprite(GOAT.graze), lie: goatSprite(GOAT.lie) };
+    const ph = t * 0.6 + gt.ph, graze = Math.sin(ph) > 0.25, flick = Math.sin(t * 3.3 + gt.ph * 5) > 0.93;
+    const sp = gt.lie ? GS.lie : graze ? GS.graze : GS.stand, X = Math.round(x - sp.w / 2), Y = Math.round(y - sp.h + 1);
+    g.drawImage(gt.dir > 0 ? sp.r : sp.l, X, Y);
+    if (flick && !gt.lie) { g.fillStyle = GOAT_C.W; g.fillRect(gt.dir > 0 ? X + 1 : X + sp.w - 2, Y + 4, 1, 1); }
+    if (gt.lie && Math.sin(ph * 0.7) > 0.6) { g.fillStyle = GOAT_C.W; g.fillRect(gt.dir > 0 ? X + 10 : X + sp.w - 11, Y + 7, 1, 1); }
   }
 
   // ---------- The share card: a miniature of the day's climb ----------

@@ -1,56 +1,41 @@
 {
-  "headers": [
+  "routes": [
     {
-      "source": "/(.*)",
-      "headers": [
-        {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        },
-        {
-          "key": "Referrer-Policy",
-          "value": "strict-origin-when-cross-origin"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "SAMEORIGIN"
-        },
-        {
-          "key": "Permissions-Policy",
-          "value": "camera=(), microphone=(), geolocation=(), payment=()"
-        }
-      ]
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()"
+      },
+      "continue": true
     },
     {
-      "source": "/studio(.*)",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "no-store"
-        }
-      ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/",
-      "destination": "/home.html"
+      "src": "/studio(.*)",
+      "headers": {
+        "X-Robots-Tag": "noindex, nofollow",
+        "Cache-Control": "no-store"
+      },
+      "continue": true
     },
     {
-      "source": "/ascent",
-      "destination": "/ascent.html"
+      "src": "/",
+      "dest": "/home.html"
     },
     {
-      "source": "/classic",
-      "destination": "/index.html"
+      "handle": "filesystem"
     },
     {
-      "source": "/studio",
-      "destination": "/studio.html"
+      "src": "/ascent",
+      "dest": "/ascent.html"
+    },
+    {
+      "src": "/classic",
+      "dest": "/index.html"
+    },
+    {
+      "src": "/studio",
+      "dest": "/studio.html"
     }
   ]
 }

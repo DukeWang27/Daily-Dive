@@ -444,7 +444,7 @@
     const dlg = $("#menu-dlg"); dlg.textContent = "";
     let list = history();
     if (!OFFLINE && A && A.signedIn) {
-      try { const r = await fetch(`${BACKEND.url}/rest/v1/ascent_results?select=day,holds,picks_used&user_id=eq.${A.profile.id}`, { headers: { apikey: BACKEND.anonKey, Authorization: `Bearer ${(await A.session?.()) || ""}` } }); if (r.ok) { const rows = await r.json(); const have = new Set(list.map(x => x.day)); for (const x of rows) if (!have.has(x.day)) list.push({ day: x.day, holds: x.holds, picks: x.picks_used }); } } catch { /* local only */ }
+      try { const rows = await A.rpc("ascent_history", {}); const have = new Set(list.map(x => x.day)); for (const x of rows) if (!have.has(x.day)) list.push(x); } catch { /* local only */ }
     }
     const s = statsOf(list);
     dlg.append(h("h2", "Your expeditions"),

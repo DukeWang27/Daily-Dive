@@ -205,6 +205,11 @@ begin
     where r.day = p_day and (p_scope <> 'friends' or r.user_id = v or r.user_id in (select case when a = v then b else a end from public.friendships where status = 'accepted' and (a = v or b = v)))
     order by r.altitude desc limit 100) x), '[]'::jsonb);
 end $$;
+-- A signed-in player's own expeditions (for their statistics, streaks and achievements on any device).
+create or replace function public.ascent_history() returns jsonb language sql stable security definer set search_path = public, private as $$
+  select coalesce(jsonb_agg(jsonb_build_object('day', r.day, 'holds', r.holds, 'picks', r.picks_used, 'category', d.public->>'category') order by r.day desc), '[]'::jsonb)
+  from public.ascent_results r left join public.ascent_days d on d.day = r.day where r.user_id = auth.uid() and auth.uid() is not null
+$$;
 -- Signing in after playing as a guest: the device's expedition for that day moves to the account (once).
 create or replace function public.ascent_claim(p_player text) returns int language plpgsql security definer set search_path = public, private as $$
 declare v uuid := private.me(); g text := 'g:' || p_player; moved int;
@@ -241,7 +246,7 @@ create or replace function public.studio_ascent_list() returns jsonb language pl
 begin
   perform private.require_admin();
   return coalesce((select jsonb_agg(x order by x.id) from (
-    select p.id, max(p.version) as version, (array_agg(p.data->>'category' order by p.version desc))[1] as category,
+    select p.id, max(p.version) as version, (array_agg(p.data->>'category' order by p.version desc))[1] as category, (array_agg(p.data->'conditions' order by p.version desc))[1] as conditions,
       (array_agg(p.saved_at order by p.version desc))[1] as saved_at, bool_or(p.archived) as archived,
       (select jsonb_agg(day order by day) from public.ascent_days d where d.puzzle_id = p.id) as days
     from public.ascent_puzzles p group by p.id) x), '[]'::jsonb);
@@ -319,6 +324,26 @@ end $$;
 
 -- ---------- Deeple Studio: Classic (future days only; derived tables rebuilt on the server) ----------
 create table if not exists private.classic_history (id bigint generated always as identity primary key, day int not null, payload jsonb not null, saved_at timestamptz not null default now(), saved_by uuid);
+-- Play analytics for Ascent (anonymous device ids from log_event, build 'ascent'); real events only, nothing estimated.
+create or replace function public.studio_ascent_events(p_days int default 30) returns jsonb language plpgsql stable security definer set search_path = public, private as $$
+begin
+  perform private.require_admin();
+  return (with e as (select * from public.tester_events where build = 'ascent' and created_at > now() - make_interval(days => least(greatest(p_days, 1), 365))),
+    firsts as (select tester, min(day) d from e where kind = 'start' group by tester),
+    played as (select distinct tester, day from e where kind = 'finish')
+  select jsonb_build_object(
+    'by_kind', (select coalesce(jsonb_object_agg(kind, n), '{}'::jsonb) from (select kind, count(*) n from e group by kind) k),
+    'devices', (select count(distinct tester) from e),
+    'first_game_completion_pct', (select round(100.0 * count(*) filter (where exists (select 1 from played p where p.tester = f.tester and p.day = f.d)) / nullif(count(*), 0), 1) from firsts f),
+    'daily_completion_pct', (select round(100.0 * count(distinct (tester, day)) filter (where kind = 'finish') / nullif(count(distinct (tester, day)) filter (where kind = 'start'), 0), 1) from e),
+    'next_day_return_pct', (select round(100.0 * count(*) filter (where exists (select 1 from played q where q.tester = p.tester and q.day = p.day + 1)) / nullif(count(*), 0), 1) from played p where p.day < (select max(day) from played)),
+    'seven_day_return_pct', (select round(100.0 * count(*) filter (where exists (select 1 from played q where q.tester = f.tester and q.day between f.d + 1 and f.d + 7)) / nullif(count(*), 0), 1) from firsts f where f.d <= (select max(day) from played) - 7),
+    'unknown_per_pick', (select round(count(*) filter (where kind = 'unknown')::numeric / nullif(count(*) filter (where kind = 'pick'), 0), 2) from e),
+    'abandon', (select count(*) from e where kind = 'abandon'),
+    'shares', (select count(*) from e where kind = 'share'),
+    'practice', (select count(*) from e where kind = 'practice'),
+    'feedback', (select coalesce(jsonb_agg(jsonb_build_object('day', day, 'data', data, 'at', created_at) order by created_at desc), '[]'::jsonb) from (select * from e where kind = 'feedback' order by created_at desc limit 50) x)));
+end $$;
 create or replace function public.studio_classic_day(p_day int) returns jsonb language plpgsql stable security definer set search_path = public, private as $$
 begin
   perform private.require_admin();
@@ -375,9 +400,9 @@ do $$ declare f text; begin
     'ascent_reveal(int, text)', 'ascent_practice(int)', 'ascent_practice_days()', 'ascent_ranking(int, text)'] loop
     execute format('revoke all on function public.%s from public', f); execute format('grant execute on function public.%s to anon, authenticated', f);
   end loop;
-  foreach f in array array['ascent_friends(int)', 'ascent_claim(text)', 'studio_ascent_save(text, jsonb, text)', 'studio_ascent_list()', 'studio_ascent_get(text, int)',
+  foreach f in array array['ascent_friends(int)', 'ascent_claim(text)', 'ascent_history()', 'studio_ascent_save(text, jsonb, text)', 'studio_ascent_list()', 'studio_ascent_get(text, int)',
     'studio_ascent_schedule(int, text, int, jsonb, jsonb, jsonb)', 'studio_ascent_unschedule(int)', 'studio_ascent_archive(text, boolean)', 'studio_ascent_schedule_list()',
-    'studio_ascent_disputes(text)', 'studio_dispute_set(bigint, text)', 'studio_audit(int)', 'studio_ascent_metrics()', 'studio_classic_day(int)', 'studio_classic_save(int, jsonb)',
+    'studio_ascent_disputes(text)', 'studio_dispute_set(bigint, text)', 'studio_audit(int)', 'studio_ascent_metrics()', 'studio_ascent_events(int)', 'studio_classic_day(int)', 'studio_classic_save(int, jsonb)',
     'studio_classic_restore(bigint)', 'studio_classic_flags(int)'] loop
     execute format('revoke all on function public.%s from public, anon', f); execute format('grant execute on function public.%s to authenticated', f);
   end loop;

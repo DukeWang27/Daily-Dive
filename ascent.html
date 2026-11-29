@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Ascent · Deeple</title>
+<meta name="description" content="Three ice picks. Six conditions. One summit. A daily climbing puzzle from Deeple: choose three answers that together meet all six conditions.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ascent: three ice picks, six holds, one summit">
+<meta property="og:description" content="A daily climbing puzzle from Deeple. Choose three answers that together meet all six conditions.">
+<meta property="og:url" content="https://www.deeplegame.com/ascent">
+<link rel="canonical" href="https://www.deeplegame.com/ascent">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0d1b2e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@600&family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+/* Ascent. The mountain fills the screen (ascent/mountain.js); the puzzle sits in one card at the bottom, so on a phone
+   the climber stays visible above the keyboard. Colour never carries meaning alone: secured holds also get a tick and
+   the number of the pick that secured them. */
+:root {
+  --ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --pixel: "Pixelify Sans", var(--ui);
+  --bg: #0d1b2e; --card: rgba(11, 23, 41, .86); --card-solid: #0f1f37; --line: rgba(200, 225, 255, .16);
+  --text: #f1f6ff; --muted: #a8bad6; --faint: #7189ad;
+  --snow: #f4f8ff; --ice: #8fd3ff; --summit: #ffcf6b; --rope: #ff7a45; --good: #7fe0b5; --warn: #ffcf8a;
+  --r: 14px;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--text); font-family: var(--ui); font-size: 16px; line-height: 1.45; -webkit-font-smoothing: antialiased; background: var(--bg); min-height: 100dvh; overflow-x: hidden; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; border-radius: 6px; }
+[hidden] { display: none !important; }
+
+/* The world */
+#scene { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; z-index: 0; }
+.sky-fallback { position: fixed; inset: 0; z-index: 0; background: linear-gradient(#1d3557, #6f8fb5 55%, #dfe9f5); }
+
+/* Top bar */
+.top { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(rgba(8, 16, 30, .72), rgba(8, 16, 30, 0)); }
+.brand { display: flex; align-items: baseline; gap: 8px; text-decoration: none; color: var(--snow); }
+.brand b { font-family: var(--pixel); font-size: 20px; letter-spacing: .02em; }
+.brand span { font-size: 12px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--ice); }
+.top .meta { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .06em; }
+.icon-btn { width: 38px; height: 38px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
+.icon-btn svg { width: 20px; height: 20px; }
+.icon-btn:hover { background: rgba(255, 255, 255, .16); }
+
+/* Altitude gauge */
+.gauge { position: fixed; z-index: 4; right: max(12px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 64px); bottom: 50dvh; width: 10px; border-radius: 6px; background: rgba(255, 255, 255, .14); }
+.gauge i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 6px; background: linear-gradient(var(--summit), var(--rope)); transition: height .9s cubic-bezier(.2, .7, .2, 1); }
+.gauge b { position: absolute; right: 16px; transform: translateY(50%); font-size: 12px; font-weight: 800; white-space: nowrap; color: var(--snow); text-shadow: 0 1px 4px rgba(0, 0, 0, .6); transition: bottom .9s cubic-bezier(.2, .7, .2, 1); }
+.gauge .tick { position: absolute; right: -4px; width: 18px; height: 2px; background: rgba(255, 255, 255, .35); }
+
+/* The card */
+.sheet { position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
+  padding: 0 max(10px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 10px) max(10px, env(safe-area-inset-left, 0px)); pointer-events: none; }
+.card { pointer-events: auto; width: min(560px, 100%); max-height: 72dvh; overflow: auto; background: var(--card); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line); border-radius: 18px; padding: 14px 14px 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+.eyebrow { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--ice); }
+.cat { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.cat h1 { margin: 2px 0 0; font-size: 22px; line-height: 1.15; }
+.rule { margin: 4px 0 10px; font-size: 13px; color: var(--muted); }
+.link { border: 0; background: none; padding: 0; color: var(--ice); font-weight: 600; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Six holds */
+.holds { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.hold { position: relative; display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 8px; min-height: 44px; padding: 7px 9px; border-radius: 11px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); font-size: 14px; line-height: 1.25; transition: background .3s, border-color .3s; }
+.hold .mk { width: 24px; height: 24px; border-radius: 50%; border: 2px dashed rgba(200, 225, 255, .45); display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.hold.got { background: rgba(255, 207, 107, .14); border-color: rgba(255, 207, 107, .55); }
+.hold.got .mk { border: 0; background: var(--summit); color: #2a1a00; }
+.hold.flash { animation: holdflash .9s ease-out; }
+@keyframes holdflash { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 207, 107, .7); } 30% { transform: scale(1.04); } 100% { transform: scale(1); box-shadow: 0 0 0 14px rgba(255, 207, 107, 0); } }
+.hold.missed { opacity: .7; }
+.hold.missed .mk { border-style: solid; border-color: rgba(255, 140, 120, .6); }
+
+/* Three picks */
+.picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 10px; }
+.pick { min-height: 54px; border-radius: 11px; padding: 6px 8px; background: rgba(255, 255, 255, .04); border: 1px dashed var(--line); font-size: 13px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.pick .n { font-size: 10.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); display: flex; align-items: center; gap: 5px; }
+.pick .n svg { width: 13px; height: 13px; }
+.pick b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick .gain { font-size: 12.5px; font-weight: 800; color: var(--summit); }
+.pick .gain.zero { color: var(--muted); font-weight: 600; }
+.pick.done { border-style: solid; background: rgba(255, 255, 255, .07); }
+.pick.next { border-color: var(--ice); }
+
+/* Entry */
+.entry { display: flex; gap: 8px; }
+.entry input { flex: 1; min-width: 0; height: 50px; border-radius: 12px; border: 1px solid rgba(200, 225, 255, .3); background: rgba(0, 0, 0, .28); padding: 0 14px; font-size: 17px; }
+.entry input::placeholder { color: var(--faint); }
+.btn { height: 50px; padding: 0 18px; border-radius: 12px; border: 0; background: var(--snow); color: #0d1b2e; font-weight: 800; white-space: nowrap; }
+.btn.swing { background: var(--rope); color: #fff; }
+.btn.ghost { background: rgba(255, 255, 255, .1); color: var(--text); }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn.wide { width: 100%; }
+.hint { min-height: 1.45em; margin: 8px 2px 0; font-size: 13.5px; color: var(--muted); }
+.hint.warn { color: var(--warn); } .hint.good { color: var(--good); }
+.hint button { margin-left: 6px; }
+
+/* Intro and results */
+.intro h1 { margin: 6px 0 4px; font-family: var(--pixel); font-size: 34px; line-height: 1; letter-spacing: .01em; }
+.intro .lede { margin: 0 0 12px; color: var(--muted); }
+.intro .today { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); margin-bottom: 12px; }
+.intro .today b { font-size: 18px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row.center { justify-content: center; }
+.fine { font-size: 12.5px; color: var(--faint); margin: 8px 0 0; }
+.results h2 { margin: 2px 0 2px; font-size: 30px; line-height: 1.1; }
+.results h3 { margin: 16px 0 8px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.results .sub { margin: 0 0 6px; color: var(--muted); }
+.legs { display: grid; gap: 6px; }
+.leg { padding: 8px 10px; border-radius: 11px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); font-size: 14px; }
+.leg .t { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+.leg .t span { color: var(--summit); white-space: nowrap; } .leg .t span.zero { color: var(--muted); }
+.leg ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: 12.5px; }
+.leg li { padding: 1px 7px; border-radius: 8px; background: rgba(255, 207, 107, .16); }
+.leg li.again { background: rgba(255, 255, 255, .08); color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.missed-list { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.callout { padding: 10px 12px; border-radius: 12px; background: rgba(143, 211, 255, .1); border: 1px solid rgba(143, 211, 255, .35); font-size: 14px; }
+.callout b { color: var(--snow); }
+
+/* Distribution: a discrete histogram of real results, one bar per possible altitude. */
+.dist { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 5px; height: 120px; margin: 4px 0 4px; }
+.dist .bar { position: relative; border-radius: 6px 6px 2px 2px; background: rgba(143, 211, 255, .35); min-height: 3px; }
+.dist .bar.me { background: var(--summit); }
+.dist .bar.me::after { content: "You"; position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 800; color: var(--summit); }
+.dist-x { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; font-size: 11px; color: var(--muted); text-align: center; }
+.figs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
+.fig { padding: 8px 10px; border-radius: 11px; background: rgba(255, 255, 255, .05); font-size: 12.5px; color: var(--muted); }
+.fig b { display: block; font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+.sol { padding: 8px 10px; border-radius: 11px; background: rgba(255, 255, 255, .05); margin-bottom: 6px; font-size: 14px; }
+.sol b { color: var(--snow); }
+.friends { display: grid; gap: 6px; }
+.friend { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 11px; background: rgba(255, 255, 255, .05); font-size: 14px; }
+
+/* Dialogs */
+dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--card-solid); color: var(--text); padding: 18px; width: min(460px, calc(100vw - 24px)); max-height: 86dvh; }
+dialog::backdrop { background: rgba(4, 9, 18, .6); }
+dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.tut-holds { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 5px; font-size: 14px; }
+.tut-holds li { padding: 6px 9px; border-radius: 9px; background: rgba(255, 255, 255, .05); display: flex; gap: 8px; }
+.tut-holds li.on { background: rgba(255, 207, 107, .16); }
+.tut-holds li i { font-style: normal; font-weight: 800; color: var(--summit); width: 16px; }
+.steps { display: flex; gap: 6px; justify-content: center; margin: 10px 0 0; }
+.steps span { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .25); } .steps span.on { background: var(--ice); }
+
+.toast { position: fixed; z-index: 20; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 66px); transform: translateX(-50%); padding: 8px 14px; border-radius: 10px; background: var(--card-solid); border: 1px solid var(--line); font-size: 14px; }
+.float-gain { position: fixed; z-index: 7; pointer-events: none; font-weight: 900; font-size: 26px; color: var(--summit); text-shadow: 0 2px 10px rgba(0, 0, 0, .55); animation: rise 1.4s ease-out forwards; }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 10px); } 20% { opacity: 1; } to { opacity: 0; transform: translate(-50%, -50px); } }
+
+@media (min-width: 900px) {
+  .sheet { justify-content: flex-start; padding-left: 28px; bottom: 50%; transform: translateY(50%); }
+  .card { max-height: 86dvh; }
+  .gauge { bottom: 14dvh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold.flash, .float-gain { animation: none; }
+  .gauge i, .gauge b { transition: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<header class="top">
+  <a class="brand" href="./" aria-label="Deeple home"><b>Deeple</b><span>Ascent</span></a>
+  <span class="meta" id="meta"></span>
+  <button class="icon-btn" id="help" type="button" aria-label="How to play"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.2" fill="currentColor"/></svg></button>
+  <button class="icon-btn" id="mute" type="button" aria-label="Sound off" aria-pressed="false"></button>
+  <button class="icon-btn" id="menu" type="button" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+</header>
+<div class="gauge" id="gauge" aria-hidden="true"><i></i><b>0 m</b></div>
+
+<main class="sheet"><section class="card" id="card" aria-live="polite"></section></main>
+
+<dialog id="tutorial" aria-labelledby="tut-title"></dialog>
+<dialog id="menu-dlg" aria-label="Menu"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="ascent/rules.js"></script>
+<script src="ascent/match.js"></script>
+<script src="ascent/solver.js"></script>
+<script src="ascent/sound.js"></script>
+<script src="ascent/mountain.js"></script>
+<script src="account.js"></script>
+<script src="ascent/game.js"></script>
+</body>
+</html>

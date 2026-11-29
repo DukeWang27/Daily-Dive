@@ -329,7 +329,7 @@
       const ul = h("ul"); puzzle.conditions.forEach((cond, i) => { if (p.mask >> i & 1) add(ul, h(`li${before >> i & 1 ? ".again" : ""}`, { title: before >> i & 1 ? "already secured" : "" }, cond.text)); });
       const t = tierOf(p.gain), leg = h("div.leg", h("span.pn", `P${k + 1}`), h("span.t", p.name), h("span.alt", `+${m(p.gain)}`, h("em", t.rarity === "Slip" ? "Slip" : `${t.rarity} · ${t.name}`)),
         ul.childNodes.length ? ul : h("ul", h("li.again", "Met none of the conditions")));
-      leg.style.setProperty("--tc", t.color); add(legs, leg);
+      leg.style.setProperty("--tc", t.color); if (!p.gain) leg.classList.add("slip"); add(legs, leg);
       before |= p.mask;
     });
     add(c, h("h3", "Your route"), legs);

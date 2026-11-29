@@ -11,9 +11,12 @@
     const [base, id] = spec.split("#"), [tag, ...cls] = base.split("."), n = document.createElement(tag || "div"); if (cls.length) n.className = cls.join(" "); if (id) n.id = id;
     if (attrs && (typeof attrs !== "object" || attrs instanceof Node || Array.isArray(attrs))) { kids.unshift(attrs); attrs = null; }
     for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue; if (k.startsWith("on")) n[k] = v; else if (k === "text") n.textContent = v; else if (k in n && k !== "list" && k !== "type") n[k] = v; else n.setAttribute(k, v === true ? "" : v); }
-    for (const k of kids.flat(9)) if (k != null && k !== false && k !== "") n.append(k);
+    for (const k of kids.flat(9)) if (k != null && k !== false && k !== "") add(n, k);
     return n;
   };
+  // Optional pieces (null, false, undefined) are skipped, so the page never shows the word "null".
+  const real = kids => kids.flat(9).filter(k => k != null && k !== false && k !== "");
+  const add = (el, ...kids) => el.append(...real(kids)), put = (el, ...kids) => el.replaceChildren(...real(kids));
   const PARAMS = new URLSearchParams(location.search);
   const BACKEND = { url: PARAMS.get("api") || "https://lrubyctrjrkzbbshlois.supabase.co", anonKey: PARAMS.get("key") || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxydWJ5Y3RyanJremJic2hsb2lzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NDAzODMsImV4cCI6MjExMTExNjM4M30.fHMwQT9ioTTmlrrC9PZku2brxuqffvGQ8kv7JohTinY", providers: [] };
   const main = () => $("#main");
@@ -37,11 +40,11 @@
     if (A.state === "in" || A.state === "new") return gate();
     signInForm();
   }
-  function paintWho() { $("#who").textContent = ""; if (A.state === "in" || A.state === "new") $("#who").append(`${A.profile ? A.profile.username : A.email} · `, h("button.b", { type: "button", onclick: async () => { await A.signOut(); location.reload(); } }, "Sign out")); }
+  function paintWho() { $("#who").textContent = ""; if (A.state === "in" || A.state === "new") add($("#who"), `${A.profile ? A.profile.username : A.email} · `, h("button.b", { type: "button", onclick: async () => { await A.signOut(); location.reload(); } }, "Sign out")); }
   function signInForm() {
     $("#tabs").hidden = true;
     const email = h("input#email", { type: "email", autocomplete: "username" }), pw = h("input#password", { type: "password", autocomplete: "current-password" }), st = h("p.status");
-    main().replaceChildren(h("form.panel.signin", { onsubmit: async e => { e.preventDefault(); status(st, "Signing in…"); try { await A.signIn(email.value.trim(), pw.value); await gate(); } catch (err) { status(st, why(err), "bad"); } } },
+    put(main(), h("form.panel.signin", { onsubmit: async e => { e.preventDefault(); status(st, "Signing in…"); try { await A.signIn(email.value.trim(), pw.value); await gate(); } catch (err) { status(st, why(err), "bad"); } } },
       h("h1", "Deeple Studio"), h("p.muted", "Sign in with your Deeple account. Only accounts made admins on the server can use Studio."),
       h("label", { for: "email" }, "Email"), email, h("label", { for: "password" }, "Password"), pw, h("div.row", { style: "margin-top:12px" }, h("button.b.primary", { type: "submit" }, "Sign in")), st));
   }
@@ -49,7 +52,7 @@
     let who = null; try { who = await rpc("studio_whoami"); } catch (e) { who = null; }
     if (!who || !who.admin) {
       $("#tabs").hidden = true;
-      main().replaceChildren(h("div.panel.signin", h("h1", "Not a Studio admin"), h("p", "This account is signed in but isn't an admin, so Studio shows nothing. The server refuses every Studio action for it."),
+      put(main(), h("div.panel.signin", h("h1", "Not a Studio admin"), h("p", "This account is signed in but isn't an admin, so Studio shows nothing. The server refuses every Studio action for it."),
         h("p.muted", "The site owner makes an account an admin once, in the Supabase SQL editor:"), h("pre.code", "insert into private.admins (user_id)\nselect id from auth.users where email = 'owner@example.com';"),
         h("button.b", { type: "button", onclick: () => location.reload() }, "Check again")));
       return;
@@ -69,14 +72,14 @@
   // ---------- Ascent: puzzle list ----------
   async function loadList() { state.list = await rpc("studio_ascent_list"); const s = await rpc("studio_ascent_schedule_list"); state.schedule = s; state.launch = s.launch; }
   async function viewPuzzles() {
-    main().replaceChildren(h("p.muted", "Loading…"));
-    try { await loadList(); } catch (e) { return main().replaceChildren(h("p.bad", why(e))); }
+    put(main(), h("p.muted", "Loading…"));
+    try { await loadList(); } catch (e) { return put(main(), h("p.bad", why(e))); }
     const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => { try { const p = JSON.parse(await file.files[0].text()); openEditor(Array.isArray(p) ? p[0] : p, null, true); } catch { alert("That file isn't a puzzle in JSON."); } } });
     const showArchived = h("input", { type: "checkbox", onchange: () => paint() });
     const tbody = h("tbody");
-    const paint = () => { tbody.replaceChildren(...state.list.filter(p => showArchived.checked || !p.archived).map(p => h("tr", h("td", h("a", { href: "#puzzles", onclick: e => { e.preventDefault(); edit(p.id); } }, p.id)), h("td", p.category || ""), h("td", `v${p.version}`), h("td", (p.days || []).map(d => h("span.chip", `#${d}`))), h("td.muted", p.archived ? "archived" : ""), h("td.muted", p.saved_at ? new Date(p.saved_at).toLocaleString() : "")))); };
+    const paint = () => { put(tbody, ...state.list.filter(p => showArchived.checked || !p.archived).map(p => h("tr", h("td", h("a", { href: "#puzzles", onclick: e => { e.preventDefault(); edit(p.id); } }, p.id)), h("td", p.category || ""), h("td", `v${p.version}`), h("td", (p.days || []).map(d => h("span.chip", `#${d}`))), h("td.muted", p.archived ? "archived" : ""), h("td.muted", p.saved_at ? new Date(p.saved_at).toLocaleString() : "")))); };
     paint();
-    main().replaceChildren(h("div.panel", h("div.row", h("h1", { style: "margin:0" }, "Ascent puzzles"), h("span", { style: "flex:1" }),
+    put(main(), h("div.panel", h("div.row", h("h1", { style: "margin:0" }, "Ascent puzzles"), h("span", { style: "flex:1" }),
       h("label.row", { style: "margin:0" }, showArchived, "Show archived"),
       h("button.b", { type: "button", onclick: () => file.click() }, "Import JSON"), file,
       h("button.b.primary", { type: "button", onclick: () => openEditor(blankPuzzle(), null, true) }, "New puzzle")),
@@ -106,7 +109,7 @@
     const condBox = h("div"), answersBox = h("div"), analysisBox = h("div"), testBox = h("div"), checksBox = h("div"), saveSt = h("p.status");
     // Conditions
     function paintConds() {
-      condBox.replaceChildren(...p.conditions.map((c, i) => {
+      put(condBox, ...p.conditions.map((c, i) => {
         const type = h("select", { "aria-label": `Condition ${i + 1} type`, onchange: () => { const t = type.value; p.conditions[i] = { type: t, ...(t === "fact" ? { key: c.key || `f${i + 1}`, text: c.text || "" } : {}) }; for (const a of R.TYPES[t].args) if (!(a in p.conditions[i])) p.conditions[i][a] = a === "n" ? 7 : a === "key" ? `f${i + 1}` : "a"; paintConds(); paintAnswers(); touch(); } },
           Object.entries(R.TYPES).map(([k, t]) => h("option", { value: k, selected: c.type === k }, t.label)));
         const args = (R.TYPES[c.type] || { args: [] }).args;
@@ -129,26 +132,26 @@
         return h("tr", h("td", name), h("td", al), h("td", pop), h("td", facts), h("td", src), meets, h("td", h("button.b.danger", { type: "button", title: "Remove", onclick: () => { p.answers.splice(k, 1); paintAnswers(); touch(); } }, "×")));
       });
       const bulk = h("textarea", { placeholder: "Add several: one per line, e.g.\nSwordfish | swordfishes | water\nZebra" });
-      answersBox.replaceChildren(h("div.answers-wrap", h("table", h("thead", h("tr", ["Name", "Other names", "Familiarity", "Facts", "Sources", "Meets", ""].map(t => h("th", t)))), h("tbody", rows))),
+      put(answersBox, h("div.answers-wrap", h("table", h("thead", h("tr", ["Name", "Other names", "Familiarity", "Facts", "Sources", "Meets", ""].map(t => h("th", t)))), h("tbody", rows))),
         h("div.row", { style: "margin-top:8px" }, h("button.b", { type: "button", onclick: () => { p.answers.push({ name: "", pop: 2, facts: {} }); paintAnswers(); touch(); } }, "Add answer")),
         h("details", h("summary.muted", "Add many at once"), bulk, h("p.muted", "Each line: name | other names, comma separated | fact keys, comma separated (" + (factKeys().join(", ") || "none") + ")"),
           h("button.b", { type: "button", onclick: () => { for (const line of bulk.value.split("\n")) { const [n, al, fk] = line.split("|").map(x => (x || "").trim()); if (!n) continue; if (p.answers.some(a => Match.norm(a.name) === Match.norm(n))) continue; const facts = {}; for (const k of (fk || "").split(",").map(x => x.trim()).filter(Boolean)) facts[k] = true; p.answers.push({ name: n, aliases: (al || "").split(",").map(x => x.trim()).filter(Boolean), pop: 2, facts }); } bulk.value = ""; paintAnswers(); touch(); } }, "Add these")));
       paintMeets();
     }
     const condLabel = key => { const c = p.conditions.find(x => x.type === "fact" && x.key === key); return c && c.text ? c.text : key; };
-    function paintMeets() { const tds = answersBox.querySelectorAll("td.meets"); p.answers.forEach((a, k) => { if (!tds[k]) return; const m = R.mask(p, a, a.name); tds[k].replaceChildren(...p.conditions.map((c, i) => m >> i & 1 ? h("span.chip.on", { title: R.conditionText(c) }, String(i + 1)) : null).filter(Boolean)); }); }
+    function paintMeets() { const tds = answersBox.querySelectorAll("td.meets"); p.answers.forEach((a, k) => { if (!tds[k]) return; const m = R.mask(p, a, a.name); put(tds[k], ...p.conditions.map((c, i) => m >> i & 1 ? h("span.chip.on", { title: R.conditionText(c) }, String(i + 1)) : null).filter(Boolean)); }); }
     // Analysis, checks and test
     function refresh() {
       paintMeets();
-      let r; try { r = Solver.analyse(p); } catch (e) { analysisBox.replaceChildren(h("p.bad", "Can't analyse yet: " + e.message)); return; }
-      analysisBox.replaceChildren(
+      let r; try { r = Solver.analyse(p); } catch (e) { put(analysisBox, h("p.bad", "Can't analyse yet: " + e.message)); return; }
+      put(analysisBox, 
         h("p", h("b", r.summit ? h("span.ok", "Summit reachable") : h("span.bad", `No perfect solution (best ${r.best}/6)`)), r.summit ? ` · fewest picks ${r.minPicks} · ${r.perfectCombos} perfect combinations` : ""),
         h("table", h("tbody", r.conditions.map(c => h("tr", h("td", `${c.i + 1}. ${c.text}`), h("td", { class: c.answers < 3 ? "warn" : "" }, `${c.answers} answers`), h("td.muted", `${c.common} familiar`))))),
         r.commonPerfect ? h("p", "Familiar perfect route: ", h("b", r.commonPerfect.join(" + "))) : null,
         r.perfectExamples.length ? h("p.muted", "Other perfect routes: " + r.perfectExamples.slice(1, 4).map(x => x.join(" + ")).join(" · ")) : null,
         r.nearExamples.length ? h("p.muted", "Near misses (5/6): " + r.nearExamples.map(x => x.join(" + ")).join(" · ")) : null,
         h("p.muted", `Obvious greedy play: ${r.greedy.picks.join(", ") || "—"} → ${r.greedy.holds}/6. One answer alone meets at most ${r.singleBest}.`));
-      checksBox.replaceChildren(h("ul.checks", checks(p, r).map(([kind, t]) => h("li", { class: kind }, (kind === "ok" ? "✓ " : kind === "bad" ? "✗ " : "! ") + t))));
+      put(checksBox, h("ul.checks", checks(p, r).map(([kind, t]) => h("li", { class: kind }, (kind === "ok" ? "✓ " : kind === "bad" ? "✗ " : "! ") + t))));
     }
     function checks(p, r) {
       const out = [];
@@ -171,10 +174,10 @@
     tIn.oninput = () => {
       const names = []; p.answers.forEach((a, k) => { for (const n of [a.name, ...(a.aliases || [])]) if (n) names.push({ answer_id: k + 1, name: n, canon: a.name }); });
       const j = Match.create(names).judge(tIn.value);
-      if (j.status === "empty") return tOut.replaceChildren();
-      if (j.status === "unknown") return tOut.replaceChildren(h("p.warn", "Not in this puzzle's guide: the player would be told it isn't recognised, and no pick is used. Add it as an answer if it should count."));
+      if (j.status === "empty") return put(tOut, );
+      if (j.status === "unknown") return put(tOut, h("p.warn", "Not in this puzzle's guide: the player would be told it isn't recognised, and no pick is used. Add it as an answer if it should count."));
       const a = p.answers[j.entry.answer_id - 1], m = R.mask(p, a, j.entry.name);
-      tOut.replaceChildren(h("p", j.status === "suggest" ? "Suggested as " : "Recognised as ", h("b", j.entry.name), j.entry.name !== a.name ? ` (another name for ${a.name})` : "", ` · ${R.bits(m)} condition(s)`),
+      put(tOut, h("p", j.status === "suggest" ? "Suggested as " : "Recognised as ", h("b", j.entry.name), j.entry.name !== a.name ? ` (another name for ${a.name})` : "", ` · ${R.bits(m)} condition(s)`),
         h("ul.checks", p.conditions.map((c, i) => h("li", { class: m >> i & 1 ? "ok" : "muted" }, `${m >> i & 1 ? "✓" : "✗"} ${R.conditionText(c)} — `, h("span.muted", c.type === "fact" ? (a.facts && a.facts[c.key] ? `fact "${c.key}" set${srcFor(a, c.key) ? "; source: " + srcFor(a, c.key) : ""}` : `fact "${c.key}" not set`) : `letters judged on “${j.entry.name}”: ${R.letters(j.entry.name)}`)))));
     };
     // Preview: three picks, the climb and the score.
@@ -184,7 +187,7 @@
       const M = Match.create(names), masks = [], labels = [];
       for (const x of picks) { const j = M.judge(x.value); if (j.status === "ok" || j.status === "suggest") { masks.push(R.mask(p, p.answers[j.entry.answer_id - 1], j.entry.name)); labels.push(j.entry.name); } }
       const c = R.climb(masks);
-      climbOut.replaceChildren(h("p", h("b", c.summit ? "Summit · 6,000 m" : `${c.altitude.toLocaleString()} m`), ` · ${c.holds}/6`), h("div.meter", h("i", { style: `width:${c.altitude / 60}%` })),
+      put(climbOut, h("p", h("b", c.summit ? "Summit · 6,000 m" : `${c.altitude.toLocaleString()} m`), ` · ${c.holds}/6`), h("div.meter", h("i", { style: `width:${c.altitude / 60}%` })),
         h("ul.checks", c.steps.map((s, k) => h("li", `${labels[k]}: +${s.gain.toLocaleString()} m${R.bits(s.repeat) ? ` (${R.bits(s.repeat)} already secured)` : ""}`))));
     };
     picks.forEach(x => x.oninput = runClimb);
@@ -196,12 +199,12 @@
       catch (e) { status(saveSt, why(e), "bad"); }
     };
     const versionsSel = h("select", { "aria-label": "Version" });
-    const paintVersions = () => versionsSel.replaceChildren(h("option", { value: "" }, state.versions.length ? "Versions…" : "No saved versions"), ...state.versions.map(v => h("option", { value: v.version }, `v${v.version} · ${new Date(v.saved_at).toLocaleString()}${v.note ? " · " + v.note : ""}`)));
+    const paintVersions = () => put(versionsSel, h("option", { value: "" }, state.versions.length ? "Versions…" : "No saved versions"), ...state.versions.map(v => h("option", { value: v.version }, `v${v.version} · ${new Date(v.saved_at).toLocaleString()}${v.note ? " · " + v.note : ""}`)));
     versionsSel.onchange = () => { if (versionsSel.value && (!state.dirty || confirmAction("Load that version? Unsaved changes are lost."))) edit(p.id, +versionsSel.value); };
     paintVersions();
-    const exportJson = () => { const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(clean(p), null, 1)], { type: "application/json" })), download: `${p.id || "puzzle"}.json` }); document.body.append(a); a.click(); a.remove(); };
+    const exportJson = () => { const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(clean(p), null, 1)], { type: "application/json" })), download: `${p.id || "puzzle"}.json` }); add(document.body, a); a.click(); a.remove(); };
     const archived = (state.list.find(x => x.id === p.id) || {}).archived;
-    main().replaceChildren(
+    put(main(), 
       h("div.row", { style: "margin-bottom:10px" }, h("button.b", { type: "button", onclick: () => go("puzzles") }, "← All puzzles"), h("h1", { style: "margin:0" }, p.id ? `${p.id}${state.version ? ` · v${state.version}` : ""}` : "New puzzle"), h("span", { style: "flex:1" }),
         versionsSel, h("button.b", { type: "button", onclick: () => { const c = clean(p); c.id = (p.id || "puzzle") + "-copy"; openEditor(c, null, true); } }, "Duplicate"), h("button.b", { type: "button", onclick: exportJson }, "Export JSON"),
         p.id && state.version ? h("button.b", { type: "button", onclick: async () => { try { await rpc("studio_ascent_archive", { p_id: p.id, p_archived: !archived }); await loadList(); status(saveSt, archived ? "Restored from the archive." : "Archived (still kept, and scheduled days still play).", "ok"); } catch (e) { status(saveSt, why(e), "bad"); } } }, archived ? "Unarchive" : "Archive") : null),
@@ -223,8 +226,8 @@
 
   // ---------- Ascent: the schedule ----------
   async function viewSchedule() {
-    main().replaceChildren(h("p.muted", "Loading…"));
-    try { await loadList(); } catch (e) { return main().replaceChildren(h("p.bad", why(e))); }
+    put(main(), h("p.muted", "Loading…"));
+    try { await loadList(); } catch (e) { return put(main(), h("p.bad", why(e))); }
     const s = state.schedule, latest = s.latest, st = h("p.status");
     const dayIn = h("input", { type: "number", min: latest + 1, value: Math.max(latest + 1, ...s.days.map(d => d.day + 1), 1), "aria-label": "Day" });
     const pick = h("select", { "aria-label": "Puzzle" }, state.list.filter(p => !p.archived).map(p => h("option", { value: p.id }, `${p.id} · ${p.category} (v${p.version})`)));
@@ -244,39 +247,39 @@
         status(st, `Day ${day} (${dateOfDay(day)}) is now ${id} v${g.version}.`, "ok"); setTimeout(viewSchedule, 600);
       } catch (e) { status(st, why(e), "bad"); }
     };
-    main().replaceChildren(
+    put(main(), 
       h("div.panel", h("h1", "Ascent schedule"), h("p.muted", `Day 1 is ${s.launch}. Today's newest day anywhere in the world: ${latest < 1 ? "none yet (not launched)" : "#" + latest}. Days up to #${latest} have begun and can't be changed.`),
         h("div.row", h("div", h("label", "Day"), dayIn), h("div", { style: "flex:2" }, h("label", "Puzzle"), pick), h("div", h("label", "Version"), verIn), h("div", h("label", " "), h("button.b.primary#do-schedule", { type: "button", onclick: doSchedule }, "Schedule"))), st),
       h("div.panel", s.days.length ? h("table", h("thead", h("tr", ["Day", "Date", "Puzzle", "Category", "Players", "Summit", ""].map(t => h("th", t)))),
         h("tbody", s.days.slice().sort((a, b) => b.day - a.day).map(d => h("tr", h("td", `#${d.day}`), h("td.muted", dateOfDay(d.day)), h("td", h("a", { href: "#puzzles", onclick: e => { e.preventDefault(); state.tab = "puzzles"; edit(d.puzzle, d.version); } }, `${d.puzzle} v${d.version}`)), h("td", d.category), h("td", String(d.players)), h("td", d.summit_pct == null ? "—" : d.summit_pct + "%"),
           h("td", d.day > latest ? h("button.b.danger", { type: "button", onclick: async () => { if (!confirmAction(`Remove ${d.puzzle} from day ${d.day}? The day will have no puzzle until you schedule another.`)) return; try { await rpc("studio_ascent_unschedule", { p_day: d.day }); viewSchedule(); } catch (e) { alert(why(e)); } } }, "Unschedule") : h("span.muted", "begun")))))) : h("p.muted", "Nothing scheduled yet.")));
     const gaps = []; for (let d = Math.max(1, latest + 1); d <= latest + 30; d++) if (!s.days.some(x => x.day === d)) gaps.push(d);
-    if (gaps.length) main().firstChild.append(h("p.warn", `Unscheduled in the next 30 days: ${gaps.slice(0, 12).map(d => "#" + d).join(", ")}${gaps.length > 12 ? "…" : ""}`));
+    if (gaps.length) add(main().firstChild, h("p.warn", `Unscheduled in the next 30 days: ${gaps.slice(0, 12).map(d => "#" + d).join(", ")}${gaps.length > 12 ? "…" : ""}`));
   }
 
   // ---------- Disputes ----------
   async function viewDisputes() {
     const which = h("select", { onchange: () => load() }, ["open", "accepted", "rejected"].map(s => h("option", { value: s }, s))), box = h("div");
     const load = async () => {
-      box.replaceChildren(h("p.muted", "Loading…"));
-      let list = []; try { list = await rpc("studio_ascent_disputes", { p_status: which.value }); } catch (e) { return box.replaceChildren(h("p.bad", why(e))); }
+      put(box, h("p.muted", "Loading…"));
+      let list = []; try { list = await rpc("studio_ascent_disputes", { p_status: which.value }); } catch (e) { return put(box, h("p.bad", why(e))); }
       const grouped = new Map(); for (const d of list) { const k = d.day + ":" + d.text.toLowerCase(); if (!grouped.has(k)) grouped.set(k, { ...d, ids: [], n: 0 }); const g = grouped.get(k); g.ids.push(d.id); g.n++; }
-      box.replaceChildren(list.length ? h("table", h("thead", h("tr", ["Day", "Typed", "Players", "Kind", "Note", ""].map(t => h("th", t)))), h("tbody", [...grouped.values()].sort((a, b) => b.n - a.n).map(d => h("tr", h("td", `#${d.day}`), h("td", h("b", d.text)), h("td", String(d.n)), h("td", d.kind), h("td.muted", d.note || ""),
+      put(box, list.length ? h("table", h("thead", h("tr", ["Day", "Typed", "Players", "Kind", "Note", ""].map(t => h("th", t)))), h("tbody", [...grouped.values()].sort((a, b) => b.n - a.n).map(d => h("tr", h("td", `#${d.day}`), h("td", h("b", d.text)), h("td", String(d.n)), h("td", d.kind), h("td.muted", d.note || ""),
         h("td", which.value === "open" ? h("div.row", h("button.b", { type: "button", onclick: () => setAll(d.ids, "accepted") }, "Accept"), h("button.b", { type: "button", onclick: () => setAll(d.ids, "rejected") }, "Reject")) : null)))))
         : h("p.muted", "Nothing here."));
     };
     const setAll = async (ids, s) => { try { for (const id of ids) await rpc("studio_dispute_set", { p_id: id, p_status: s }); load(); } catch (e) { alert(why(e)); } };
-    main().replaceChildren(h("div.panel", h("div.row", h("h1", { style: "margin:0" }, "Answer disputes"), h("span", { style: "flex:1" }), which),
+    put(main(), h("div.panel", h("div.row", h("h1", { style: "margin:0" }, "Answer disputes"), h("span", { style: "flex:1" }), which),
       h("p.muted", "Names players typed that the guide didn't recognise (they used no pick). Accepting records your decision; to make the answer count, add it to the puzzle and save. A day that has begun keeps its scoring: a change applies to days scheduled after it, never silently to a day already played."), box));
     load();
   }
 
   // ---------- Metrics ----------
   async function viewMetrics() {
-    main().replaceChildren(h("p.muted", "Loading…"));
-    let m = [], ev = null; try { m = await rpc("studio_ascent_metrics"); ev = await rpc("studio_ascent_events", { p_days: 30 }); } catch (e) { return main().replaceChildren(h("p.bad", why(e))); }
+    put(main(), h("p.muted", "Loading…"));
+    let m = [], ev = null; try { m = await rpc("studio_ascent_metrics"); ev = await rpc("studio_ascent_events", { p_days: 30 }); } catch (e) { return put(main(), h("p.bad", why(e))); }
     const pct = v => v == null ? "—" : `${v}%`;
-    main().replaceChildren(
+    put(main(), 
       h("div.panel", h("h1", "Ascent: results"), h("p.muted", "Real finished expeditions only. Nothing here is estimated or sampled."),
         m.length ? h("table", h("thead", h("tr", ["Day", "Players", "Average holds", "Summit", "Distribution (0–6 holds)"].map(t => h("th", t)))),
           h("tbody", m.map(d => { const max = Math.max(1, ...d.hist); return h("tr", h("td", `#${d.day}`), h("td", String(d.players)), h("td", String(d.mean_holds)), h("td", pct(d.summit_pct)), h("td", h("div.bars", { style: "height:36px;max-width:220px", title: d.hist.join(" · ") }, d.hist.map(n => h("i", { style: `height:${100 * n / max}%` }))))); })))
@@ -290,12 +293,12 @@
   // ---------- Classic ----------
   async function viewClassic() {
     const dayIn = h("input", { type: "number", min: 1, "aria-label": "Day", style: "max-width:120px" }), box = h("div"), flagsBox = h("div");
-    main().replaceChildren(h("div.panel", h("div.row", h("h1", { style: "margin:0" }, "Deeple Classic"), h("span", { style: "flex:1" }), h("label", { style: "margin:0" }, "Day"), dayIn, h("button.b", { type: "button", onclick: () => loadDay(+dayIn.value) }, "Open")), box), h("div.panel", h("h2", "Reported answers (last two weeks)"), flagsBox));
-    try { const f = await rpc("studio_classic_flags", { p_limit: 100 }); flagsBox.replaceChildren(f.length ? h("table", h("thead", h("tr", ["Day", "Q", "Typed", "Kind", "Players"].map(t => h("th", t)))), h("tbody", f.map(x => h("tr", h("td", `#${x.day}`), h("td", String(x.round)), h("td", h("b", x.text)), h("td", x.kind), h("td", String(x.players)))))) : h("p.muted", "None.")); } catch (e) { flagsBox.replaceChildren(h("p.bad", why(e))); }
+    put(main(), h("div.panel", h("div.row", h("h1", { style: "margin:0" }, "Deeple Classic"), h("span", { style: "flex:1" }), h("label", { style: "margin:0" }, "Day"), dayIn, h("button.b", { type: "button", onclick: () => loadDay(+dayIn.value) }, "Open")), box), h("div.panel", h("h2", "Reported answers (last two weeks)"), flagsBox));
+    try { const f = await rpc("studio_classic_flags", { p_limit: 100 }); put(flagsBox, f.length ? h("table", h("thead", h("tr", ["Day", "Q", "Typed", "Kind", "Players"].map(t => h("th", t)))), h("tbody", f.map(x => h("tr", h("td", `#${x.day}`), h("td", String(x.round)), h("td", h("b", x.text)), h("td", x.kind), h("td", String(x.players)))))) : h("p.muted", "None.")); } catch (e) { put(flagsBox, h("p.bad", why(e))); }
     async function loadDay(n, msg) {
       if (!n) return;
-      box.replaceChildren(h("p.muted", "Loading…"));
-      let d; try { d = await rpc("studio_classic_day", { p_day: n }); } catch (e) { return box.replaceChildren(h("p.bad", why(e))); }
+      put(box, h("p.muted", "Loading…"));
+      let d; try { d = await rpc("studio_classic_day", { p_day: n }); } catch (e) { return put(box, h("p.bad", why(e))); }
       const locked = n <= d.latest, payload = d.payload ? JSON.parse(JSON.stringify(d.payload)) : { v: 3, day: n, questions: [] }, st = h("p.status");
       if (msg) status(st, msg, "ok");
       while (payload.questions.length < 5) payload.questions.push({ key: `q${payload.questions.length + 1}`, title: "", prompt: "", hint: "", answers: [] });
@@ -311,7 +314,7 @@
           h("label", "Title"), title, h("label", "Prompt (\"Name a …\")"), prompt, h("label", "Hint"), hint,
           h("label", "Answers: one per line, “answer | share of players (0–1, sets the rarity) | other names; separated; by semicolons”"), ans, h("div.row", { style: "margin-top:6px" }, test, out));
       });
-      box.replaceChildren(
+      put(box, 
         h("p", locked ? h("span.warn", `Day ${n} has begun (newest day: #${d.latest}), so it's read-only. Past results are never changed.`) : h("span.ok", `Day ${n} hasn't begun: you can edit or replace it.`)),
         ...qs,
         locked ? null : h("div.row", h("button.b.primary", { type: "button", onclick: async () => { if (!confirmAction(`Save day ${n}? The previous version is kept in its history.`)) return; try { await rpc("studio_classic_save", { p_day: n, p_payload: payload }); state.dirty = false; loadDay(n, "Saved. The previous version is in the history below."); } catch (e) { status(st, why(e), "bad"); } } }, "Save day")),
@@ -322,9 +325,9 @@
 
   // ---------- Audit ----------
   async function viewAudit() {
-    main().replaceChildren(h("p.muted", "Loading…"));
-    let a = []; try { a = await rpc("studio_audit", { p_limit: 200 }); } catch (e) { return main().replaceChildren(h("p.bad", why(e))); }
-    main().replaceChildren(h("div.panel", h("h1", "Audit log"), h("p.muted", "Every Studio change, who made it and when. It can't be edited from Studio."),
+    put(main(), h("p.muted", "Loading…"));
+    let a = []; try { a = await rpc("studio_audit", { p_limit: 200 }); } catch (e) { return put(main(), h("p.bad", why(e))); }
+    put(main(), h("div.panel", h("h1", "Audit log"), h("p.muted", "Every Studio change, who made it and when. It can't be edited from Studio."),
       a.length ? h("table", h("thead", h("tr", ["When", "Who", "Action", "Target", "Detail"].map(t => h("th", t)))), h("tbody", a.map(x => h("tr", h("td", new Date(x.at).toLocaleString()), h("td", x.who || ""), h("td", x.action), h("td", x.target || ""), h("td.muted", JSON.stringify(x.detail)))))) : h("p.muted", "Nothing yet.")));
   }
 

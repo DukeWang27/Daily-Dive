@@ -18,9 +18,11 @@
     const [base, id] = spec.split("#"), [tag, ...cls] = base.split("."), n = document.createElement(tag || "div"); if (cls.length) n.className = cls.join(" "); if (id) n.id = id;
     if (attrs && (typeof attrs !== "object" || attrs instanceof Node || Array.isArray(attrs))) { kids.unshift(attrs); attrs = null; }
     for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue; if (k.startsWith("on")) n[k] = v; else if (k === "text") n.textContent = v; else if (k in n && k !== "list") n[k] = v; else n.setAttribute(k, v === true ? "" : v); }
-    for (const k of kids.flat(9)) if (k != null && k !== false && k !== "") n.append(k);
+    for (const k of kids.flat(9)) if (k != null && k !== false && k !== "") add(n, k);
     return n;
   };
+  // Append only real nodes and text: an optional piece left out (null, false, undefined) adds nothing, never the word "null".
+  const add = (el, ...kids) => el.append(...kids.flat(9).filter(k => k != null && k !== false && k !== ""));
   const fmt = n => Number(n).toLocaleString("en-US"), m = n => `${fmt(n)} m`;
   // Pick tiers: how many new conditions one pick secured. Rarer swings get rarer colours.
   const TIERS = [
@@ -150,9 +152,9 @@
   function fitScene() { if (!scene || !scene.setInset) return; requestAnimationFrame(() => { const c = $("#card"), t = $(".top"); if (!c) return; const r = c.getBoundingClientRect(), wide = innerWidth >= 900; scene.setInset({ top: t ? t.getBoundingClientRect().bottom : 0, bottom: wide ? 0 : Math.max(0, innerHeight - r.top) }); }); }
   function render(err) {
     setMeta(); const c = card(); c.textContent = "";
-    if (phase === "loading") { c.append(h("p.eyebrow", "Ascent"), h("p", "Packing the rope…")); return; }
-    if (phase === "error") { c.append(h("p.eyebrow", "Ascent"), h("h1", "Can't reach the mountain"), h("p.rule", "Check your connection, then try again."), h("button.btn", { type: "button", onclick: load }, "Try again")); return; }
-    if (phase === "nopuzzle") { c.append(h("p.eyebrow", "Ascent"), h("h1", "No expedition today yet"), h("p.rule", day < 1 ? "Ascent opens soon. In the meantime, try a practice climb or Deeple Classic." : "Today's expedition isn't ready. Try a practice climb, or come back a little later."), h("div.row", h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic"))); return; }
+    if (phase === "loading") { add(c, h("p.eyebrow", "Ascent"), h("p", "Packing the rope…")); return; }
+    if (phase === "error") { add(c, h("p.eyebrow", "Ascent"), h("h1", "Can't reach the mountain"), h("p.rule", "Check your connection, then try again."), h("button.btn", { type: "button", onclick: load }, "Try again")); return; }
+    if (phase === "nopuzzle") { add(c, h("p.eyebrow", "Ascent"), h("h1", "No expedition today yet"), h("p.rule", day < 1 ? "Ascent opens soon. In the meantime, try a practice climb or Deeple Classic." : "Today's expedition isn't ready. Try a practice climb, or come back a little later."), h("div.row", h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic"))); return; }
     if (phase === "intro") return renderIntro(c);
     if (phase === "play") return renderPlay(c);
     if (phase === "result") return renderResultShell(c);
@@ -165,7 +167,7 @@
       const li = h(`li.hold${got ? ".got" : final ? ".missed" : ""}`, { "data-i": i, "aria-label": `${cond.text}: ${got ? `secured by pick ${by + 1}` : final ? "missed" : "open"}` },
         h("span.mk", got ? String(by + 1) : ""), h("span", cond.text));
       if (got) li.style.setProperty("--tc", tierOf(picks[by].gain).color);
-      list.append(li);
+      add(list, li);
     });
     return list;
   }
@@ -173,9 +175,9 @@
   function picksRow() {
     const row = h("div.picks");
     for (let i = 0; i < 3; i++) {
-      const p = picks[i], n = h("span.n"); n.innerHTML = AXE; n.append(`Pick ${i + 1}`);
-      if (p) { const t = tierOf(p.gain), el = h("div.pick.done", n, h("b", { title: p.name }, p.name), h("span.gain", `+${m(p.gain)}`, h("em", t.rarity))); el.style.setProperty("--tc", t.color); row.append(el); }
-      else row.append(h(`div.pick${i === picks.length && !done ? ".next" : ""}`, n, h("span.empty", i === picks.length && !done ? "Your next pick" : "—")));
+      const p = picks[i], n = h("span.n"); n.innerHTML = AXE; add(n, `Pick ${i + 1}`);
+      if (p) { const t = tierOf(p.gain), el = h("div.pick.done", n, h("b", { title: p.name }, p.name), h("span.gain", `+${m(p.gain)}`, h("em", t.rarity))); el.style.setProperty("--tc", t.color); add(row, el); }
+      else add(row, h(`div.pick${i === picks.length && !done ? ".next" : ""}`, n, h("span.empty", i === picks.length && !done ? "Your next pick" : "—")));
     }
     return row;
   }
@@ -187,7 +189,7 @@
   function renderIntro(c) {
     const started = picks.length > 0;
     c.classList.add("intro");
-    c.append(h("p.eyebrow", mode === "practice" ? `Practice climb · expedition #${day}` : `Daily expedition #${String(day).padStart(3, "0")}`),
+    add(c, h("p.eyebrow", mode === "practice" ? `Practice climb · expedition #${day}` : `Daily expedition #${String(day).padStart(3, "0")}`),
       h("p.title", "Ascent"),
       h("p.lede", "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
       signpost("Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
@@ -206,11 +208,11 @@
     const go = h("button.btn", { type: "submit", id: "go" }, "Check");
     const form = h("form.entry", { onsubmit: e => { e.preventDefault(); submit(); } }, input, go);
     input.addEventListener("input", () => { if (pending) { pending = null; go.textContent = "Check"; go.classList.remove("swing"); hint(""); } });
-    c.append(signpost(`Pick ${Math.min(3, picks.length + 1)} of 3 · #${String(day).padStart(3, "0")}`),
+    add(c, signpost(`Pick ${Math.min(3, picks.length + 1)} of 3 · #${String(day).padStart(3, "0")}`),
       h("p.rule", puzzle.category_rule || "", h("button.link", { type: "button", onclick: openTutorial }, "Rules")), holdsList(false), picksRow(), form, h("p.hint#hint", { role: "status" }));
   }
   const singular = cat => { const w = String(cat).toLowerCase(); return /ies$/.test(w) ? w.slice(0, -3) + "y" : /(ches|shes|xes|sses)$/.test(w) ? w.slice(0, -2) : /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w; };
-  function hint(text, kind, extra) { const n = $("#hint"); if (!n) return; n.className = "hint" + (kind ? " " + kind : ""); n.textContent = ""; if (text) n.append(text); if (extra) n.append(extra); }
+  function hint(text, kind, extra) { const n = $("#hint"); if (!n) return; n.className = "hint" + (kind ? " " + kind : ""); n.textContent = ""; if (text) add(n, text); if (extra) add(n, extra); }
 
   // ---------- Picking ----------
   let busy = false;
@@ -290,7 +292,7 @@
   function tierSign(t, gain) {
     document.querySelectorAll(".tier-pop").forEach(n => n.remove());
     const n = h("div.tier-pop", { role: "status" }, h("div", h("small", t.rarity === "Slip" ? "No new hold" : t.rarity), h("b", t.name)), h("span.gain", `+${m(gain)}`));
-    n.style.setProperty("--tc", t.color); document.body.append(n); setTimeout(() => n.remove(), 2700);
+    n.style.setProperty("--tc", t.color); add(document.body, n); setTimeout(() => n.remove(), 2700);
   }
   function countUp(to) {
     const el = $("#alt-read"); if (!el) return; const from = +el.textContent.replace(/\D/g, "") || 0; if (to <= from) { el.textContent = fmt(to); return; }
@@ -300,7 +302,7 @@
   }
   function floatGain(gain) {
     const n = h("div.float-gain", gain ? `+${m(gain)}` : "+0 m"); n.style.left = "50%"; n.style.top = "38%"; if (!gain) n.style.color = "var(--muted)";
-    document.body.append(n); setTimeout(() => n.remove(), 1500);
+    add(document.body, n); setTimeout(() => n.remove(), 1500);
   }
   // Practice: scored in the browser from the past day's masks.
   function practicePick(slot, name) {
@@ -310,28 +312,28 @@
   }
 
   // ---------- Results ----------
-  function renderResultShell(c) { c.classList.remove("intro"); c.classList.add("results"); c.append(h("p", "…")); }
+  function renderResultShell(c) { c.classList.remove("intro"); c.classList.add("results"); add(c, h("p", "…")); }
   async function showResult() {
     document.querySelectorAll(".float-gain").forEach(n => n.remove());
     const c = card(); c.textContent = ""; c.classList.add("results");
     const alt = altitude(), holds = R.bits(held()), summit = holds === 6;
-    c.append(h("p.eyebrow", mode === "practice" ? `Practice · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${puzzle.category}`),
+    add(c, h("p.eyebrow", mode === "practice" ? `Practice · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${puzzle.category}`),
       h("div.summit-head", h("h2", fmt(alt), h("small", "m")), summit ? h("span.flag", picks.length < 3 ? "Summit · alpine style" : "Summit") : h("span.eyebrow", `${holds} of 6 holds`)),
       h("p.sub", summit ? `All six holds with ${picks.length} pick${picks.length === 1 ? "" : "s"}.` : `${holds} of 6 holds · ${picks.length} picks used · ${fmt(6000 - alt)} m short of the summit`));
     // Each pick: what it secured, what it repeated.
     const legs = h("div.legs"); let before = 0;
     picks.forEach((p, k) => {
-      const ul = h("ul"); puzzle.conditions.forEach((cond, i) => { if (p.mask >> i & 1) ul.append(h(`li${before >> i & 1 ? ".again" : ""}`, { title: before >> i & 1 ? "already secured" : "" }, cond.text)); });
+      const ul = h("ul"); puzzle.conditions.forEach((cond, i) => { if (p.mask >> i & 1) add(ul, h(`li${before >> i & 1 ? ".again" : ""}`, { title: before >> i & 1 ? "already secured" : "" }, cond.text)); });
       const t = tierOf(p.gain), leg = h("div.leg", h("span.pn", `P${k + 1}`), h("span.t", p.name), h("span.alt", `+${m(p.gain)}`, h("em", t.rarity === "Slip" ? "Slip" : `${t.rarity} · ${t.name}`)),
         ul.childNodes.length ? ul : h("ul", h("li.again", "Met none of the conditions")));
-      leg.style.setProperty("--tc", t.color); legs.append(leg);
+      leg.style.setProperty("--tc", t.color); add(legs, leg);
       before |= p.mask;
     });
-    c.append(h("h3", "Your route"), legs);
+    add(c, h("h3", "Your route"), legs);
     const missed = puzzle.conditions.filter((_, i) => !(held() >> i & 1));
-    if (missed.length) c.append(h("h3", "Missed"), h("ul.missed-list", missed.map(x => h("li", x.text))));
+    if (missed.length) add(c, h("h3", "Missed"), h("ul.missed-list", missed.map(x => h("li", x.text))));
     const near = h("div"), dist = h("div"), sols = h("div"), friends = h("div"), share = h("div");
-    c.append(near, dist, sols, friends, share, h("div.row", { style: "margin-top:14px" }, h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
+    add(c, near, dist, sols, friends, share, h("div.row", { style: "margin-top:14px" }, h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", nextIn()) : null);
     // Community (real finished expeditions only).
     let st = null;
@@ -342,22 +344,22 @@
     try {
       const rv = mode === "practice" ? { solutions: practiceData.solutions, answers: practiceAnswers() } : await api.reveal(day);
       renderReveal(near, sols, rv);
-    } catch { sols.append(h("p.fine", "Solutions appear here once you've finished.")); }
+    } catch { add(sols, h("p.fine", "Solutions appear here once you've finished.")); }
     if (mode === "daily" && !OFFLINE && A && A.signedIn) renderFriends(friends);
   }
   function nextIn() { const now = new Date(), t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now; const hh = Math.floor(t / 36e5), mm = Math.floor(t % 36e5 / 6e4); return `The next expedition opens in ${hh} h ${mm} min.`; }
   function renderDist(box, st, mine) {
-    box.append(h("h3", "Today's climbers"));
+    add(box, h("h3", "Today's climbers"));
     if (!st || !st.n || st.n < MIN_STATS) {
-      box.append(h("p.fine", OFFLINE || mode === "practice" ? "Community statistics appear in the daily expedition on the live site." : `Community statistics are still developing: ${st && st.n ? `${fmt(st.n)} finished expedition${st.n === 1 ? "" : "s"} so far` : "be one of the first to finish"}. They appear from ${MIN_STATS} finished expeditions.`));
+      add(box, h("p.fine", OFFLINE || mode === "practice" ? "Community statistics appear in the daily expedition on the live site." : `Community statistics are still developing: ${st && st.n ? `${fmt(st.n)} finished expedition${st.n === 1 ? "" : "s"} so far` : "be one of the first to finish"}. They appear from ${MIN_STATS} finished expeditions.`));
       return;
     }
     const below = st.below_pct || 0, tied = st.tied_pct || 0, max = Math.max(...st.hist, 1);
-    box.append(h("div.standing", h("b", `${Math.round(below)}%`), h("span", mine === 0 ? `of today's climbers also stayed at base camp.` : `You reached ${m(mine * 1000)} and outperformed ${Math.round(below)}% of today's players${tied > 0 ? ` (${Math.round(tied)}% reached the same height)` : ""}.`)));
+    add(box, h("div.standing", h("b", `${Math.round(below)}%`), h("span", mine === 0 ? `of today's climbers also stayed at base camp.` : `You reached ${m(mine * 1000)} and outperformed ${Math.round(below)}% of today's players${tied > 0 ? ` (${Math.round(tied)}% reached the same height)` : ""}.`)));
     // One rung per altitude, summit at the top (drawn bottom-up, so the DOM runs 0 m to 6,000 m).
     const bars = h("div.dist", { role: "img", "aria-label": `Results of ${fmt(st.n)} expeditions: ` + st.hist.map((n, i) => `${i * 1000} m: ${n}`).join(", ") });
-    st.hist.forEach((n, i) => { const b = h(`div.bar${i === mine ? ".me" : ""}`, { title: `${fmt(i * 1000)} m: ${fmt(n)} player${n === 1 ? "" : "s"}` }, h("span.lab", i === 6 ? "Summit" : i === 0 ? "Base" : `${i},000`), h("i"), h("span.pct", `${Math.round(100 * n / st.n)}%`)); b.querySelector("i").style.setProperty("--w", `${100 * n / max}%`); bars.append(b); });
-    box.append(bars, h("table.register", h("tbody",
+    st.hist.forEach((n, i) => { const b = h(`div.bar${i === mine ? ".me" : ""}`, { title: `${fmt(i * 1000)} m: ${fmt(n)} player${n === 1 ? "" : "s"}` }, h("span.lab", i === 6 ? "Summit" : i === 0 ? "Base" : `${i},000`), h("i"), h("span.pct", `${Math.round(100 * n / st.n)}%`)); b.querySelector("i").style.setProperty("--w", `${100 * n / max}%`); add(bars, b); });
+    add(box, bars, h("table.register", h("tbody",
       h("tr", h("td", "Climbers who finished today"), h("td", fmt(st.n))), h("tr", h("td", "Average altitude"), h("td", m(st.mean || 0))),
       h("tr", h("td", "Median altitude"), h("td", m(st.median || 0))), h("tr", h("td", "Reached the summit"), h("td", `${st.summit_pct || 0}%`)))),
       h("p.fine", "Outperformed: the share of today's finished expeditions that ended lower than yours. Equal altitudes are ties."));
@@ -376,25 +378,25 @@
           if (!best || got > best.got) best = { k, name, got };
         }
       });
-      if (best && best.got > R.bits(held())) nearBox.append(h("h3", "So close"), h("p.callout", `Replacing ${picks[best.k].name} with `, h("b", best.name), ` would have reached ${best.got === 6 ? "the summit" : m(best.got * 1000)}.`));
+      if (best && best.got > R.bits(held())) add(nearBox, h("h3", "So close"), h("p.callout", `Replacing ${picks[best.k].name} with `, h("b", best.name), ` would have reached ${best.got === 6 ? "the summit" : m(best.got * 1000)}.`));
     }
     const s = rv && rv.solutions;
     if (s && s.perfect && s.perfect.length) {
-      solBox.append(h("h3", "Routes to the summit"));
+      add(solBox, h("h3", "Routes to the summit"));
       const fam = s.familiar || s.perfect[0];
-      solBox.append(h("div.sol", h("b", fam.join(" + ")), s.familiar ? h("span", { style: "color:var(--muted)" }, " · familiar answers") : null));
-      s.perfect.filter(x => x.join() !== fam.join()).slice(0, 2).forEach(x => solBox.append(h("div.sol", x.join(" + "))));
-      if (s.minPicks === 2) solBox.append(h("p.fine", "The summit can even be reached with just two picks."));
-      if (s.count) solBox.append(h("p.fine", `${fmt(s.count)} different perfect combinations exist.`));
+      add(solBox, h("div.sol", h("b", fam.join(" + ")), s.familiar ? h("span", { style: "color:var(--muted)" }, " · familiar answers") : null));
+      s.perfect.filter(x => x.join() !== fam.join()).slice(0, 2).forEach(x => add(solBox, h("div.sol", x.join(" + "))));
+      if (s.minPicks === 2) add(solBox, h("p.fine", "The summit can even be reached with just two picks."));
+      if (s.count) add(solBox, h("p.fine", `${fmt(s.count)} different perfect combinations exist.`));
     }
-    if (rv && rv.combos && rv.combos.length) { solBox.append(h("h3", "Players' summit routes")); rv.combos.slice(0, 3).forEach(x => solBox.append(h("div.sol", x.names.join(" + "), h("span", { style: "color:var(--muted)" }, ` · ${fmt(x.n)} player${x.n === 1 ? "" : "s"}`)))); }
-    if (rv && rv.popular && rv.popular.length) solBox.append(h("h3", "Most popular picks"), h("div.sol", rv.popular.slice(0, 6).map(x => `${x.name} (${fmt(x.n)})`).join(" · ")));
+    if (rv && rv.combos && rv.combos.length) { add(solBox, h("h3", "Players' summit routes")); rv.combos.slice(0, 3).forEach(x => add(solBox, h("div.sol", x.names.join(" + "), h("span", { style: "color:var(--muted)" }, ` · ${fmt(x.n)} player${x.n === 1 ? "" : "s"}`)))); }
+    if (rv && rv.popular && rv.popular.length) add(solBox, h("h3", "Most popular picks"), h("div.sol", rv.popular.slice(0, 6).map(x => `${x.name} (${fmt(x.n)})`).join(" · ")));
   }
   async function renderFriends(box) {
     try {
       const list = await A.rpc("ascent_friends", { p_day: day });
       if (!list.length) return;
-      box.append(h("h3", "Friends today"), h("div.friends", list.map(f => h("div.friend", h("span", h("b", f.username), h("span", { style: "color:var(--muted)" }, ` · ${f.names.join(", ")}`)), h("b", f.summit ? "Summit" : m(f.altitude))))));
+      add(box, h("h3", "Friends today"), h("div.friends", list.map(f => h("div.friend", h("span", h("b", f.username), h("span", { style: "color:var(--muted)" }, ` · ${f.names.join(", ")}`)), h("b", f.summit ? "Summit" : m(f.altitude))))));
     } catch { /* no friends or not finished */ }
   }
 
@@ -409,7 +411,7 @@
   function renderShare(box, st) {
     if (mode !== "daily") return;
     const status = h("span.fine", { role: "status" });
-    box.append(h("h3", "Share"), h("div.row",
+    add(box, h("h3", "Share"), h("div.row",
       h("button.btn", { type: "button", onclick: async () => { const t = shareText(st); try { if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); status.textContent = "Copied"; } track("share", { how: "text" }); } catch { status.textContent = t; } } }, "Copy result"),
       h("button.btn.ghost", { type: "button", onclick: () => saveCard(st, status) }, "Save image"), status));
   }
@@ -428,7 +430,7 @@
     try {
       const blob = await new Promise(r => cv.toBlob(r, "image/png")), name = `ascent-${day}.png`, file = new File([blob], name, { type: "image/png" });
       if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia("(pointer: coarse)").matches) await navigator.share({ files: [file] });
-      else { const a = h("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); status.textContent = "Saved"; }
+      else { const a = h("a", { href: URL.createObjectURL(blob), download: name }); add(document.body, a); a.click(); a.remove(); status.textContent = "Saved"; }
       track("share", { how: "image" });
     } catch { status.textContent = "Couldn't save the image here."; }
   }
@@ -436,13 +438,13 @@
   // ---------- Practice (past days, never future ones) ----------
   async function openPractice() {
     const dlg = $("#menu-dlg"); dlg.textContent = "";
-    dlg.append(h("h2", "Practice climbs"), h("p.rule", "Past expeditions, as many times as you like. They never count towards rankings or streaks, and future expeditions are never shown."));
-    const list = h("div.legs"); dlg.append(list, h("div.row", { style: "margin-top:12px" }, h("button.btn.ghost", { type: "button", onclick: () => dlg.close() }, "Close")));
+    add(dlg, h("h2", "Practice climbs"), h("p.rule", "Past expeditions, as many times as you like. They never count towards rankings or streaks, and future expeditions are never shown."));
+    const list = h("div.legs"); add(dlg, list, h("div.row", { style: "margin-top:12px" }, h("button.btn.ghost", { type: "button", onclick: () => dlg.close() }, "Close")));
     dlg.showModal();
     let days = [];
     try { days = OFFLINE ? (window.ASCENT_PRACTICE_DAYS || []).map(d => ({ day: d.day, category: d.category })) : await api.practiceDays(); } catch { days = []; }
-    if (!days.length) list.append(h("p.fine", "No past expeditions yet: the first practice climbs appear the day after Ascent opens."));
-    for (const d of days) list.append(h("button.leg", { type: "button", style: "text-align:left;color:inherit", onclick: () => { dlg.close(); startPractice(d.day); } }, h("div.t", h("b", `#${d.day} · ${d.category}`), h("span", "Climb"))));
+    if (!days.length) add(list, h("p.fine", "No past expeditions yet: the first practice climbs appear the day after Ascent opens."));
+    for (const d of days) add(list, h("button.leg", { type: "button", style: "text-align:left;color:inherit", onclick: () => { dlg.close(); startPractice(d.day); } }, h("div.t", h("b", `#${d.day} · ${d.category}`), h("span", "Climb"))));
   }
   async function startPractice(n) {
     try {
@@ -463,7 +465,7 @@
     const draw = () => {
       dlg.textContent = "";
       const heldNow = TUT.steps.slice(0, k + 1).reduce((t, s) => t | s.mask, 0);
-      dlg.append(h("h2#tut-title", k < 0 ? "How to play Ascent" : k < 3 ? `Pick ${k + 1}: ${TUT.steps[k].name}` : "That's it"),
+      add(dlg, h("h2#tut-title", k < 0 ? "How to play Ascent" : k < 3 ? `Pick ${k + 1}: ${TUT.steps[k].name}` : "That's it"),
         k < 0 ? h("p.rule", "Each day: a category and six conditions (holds). You have three ice picks: three answers. An answer can meet several holds at once; each hold counts once. Every new hold is +1,000 m. All six is the summit.") : null,
         h("p.eyebrow", `Example · ${TUT.cat}`),
         h("ul.tut-holds", TUT.conds.map((c, i) => h(`li${heldNow >> i & 1 ? ".on" : ""}`, { "aria-label": `${c}: ${heldNow >> i & 1 ? "secured" : "open"}` }, h("i"), c))),
@@ -498,7 +500,7 @@
       try { const rows = await A.rpc("ascent_history", {}); const have = new Set(list.map(x => x.day)); for (const x of rows) if (!have.has(x.day)) list.push(x); } catch { /* local only */ }
     }
     const s = statsOf(list);
-    dlg.append(h("h2", "Your expeditions"),
+    add(dlg, h("h2", "Your expeditions"),
       h("div.figs", h("div.fig", h("b", fmt(s.n)), "Expeditions"), h("div.fig", h("b", fmt(s.summits)), "Summits"), h("div.fig", h("b", m(s.avg)), "Average"), h("div.fig", h("b", m(s.best)), "Highest"),
         h("div.fig", h("b", `${s.streak}`), "Day streak"), h("div.fig", h("b", `${s.perfectRate}%`), "Perfect rate")),
       s.ach.length ? h("div", h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Achievements"), h("div.legs", s.ach.map(([t, d]) => h("div.leg", h("div.t", h("b", t)), h("p.fine", { style: "margin:2px 0 0" }, d))))) : null,
@@ -509,7 +511,7 @@
         h("button.btn.ghost", { type: "button", onclick: () => dlg.close() }, "Close")),
       h("p.fine", "Ascent's statistics and rankings are separate from Deeple Classic's."));
     dlg.showModal();
-    if (!OFFLINE) { try { const rk = await rpc("ascent_ranking", { p_day: TODAY, p_scope: "global" }); if (rk && rk.length) $("#rank-box").append(h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Today's ranking"), h("div.legs", rk.slice(0, 10).map(x => h("div.leg", h("div.t", h("b", `${x.place}. ${x.username}`), h("span", x.holds === 6 ? "Summit" : m(x.altitude))))))); } catch { /* none yet */ } }
+    if (!OFFLINE) { try { const rk = await rpc("ascent_ranking", { p_day: TODAY, p_scope: "global" }); if (rk && rk.length) add($("#rank-box"), h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Today's ranking"), h("div.legs", rk.slice(0, 10).map(x => h("div.leg", h("div.t", h("b", `${x.place}. ${x.username}`), h("span", x.holds === 6 ? "Summit" : m(x.altitude))))))); } catch { /* none yet */ } }
   }
   function toast(t) { const n = $("#toast"); n.textContent = t; n.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { n.hidden = true; }, 2600); }
 

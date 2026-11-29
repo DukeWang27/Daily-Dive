@@ -25,6 +25,9 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; }
 body { font: 16px/1.5 var(--ui); background: var(--bg); color: var(--text); min-height: 100dvh; }
+#sky { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; image-rendering: pixelated; display: block; }
+.top { background: rgba(5, 11, 23, .55) !important; }
+main, footer { position: relative; }
 a { color: inherit; }
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 18px; padding: 12px max(16px, env(safe-area-inset-left)); background: rgba(11, 22, 38, .86); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
 .brand { font: 600 24px/1 var(--pixel); text-decoration: none; letter-spacing: .02em; }
@@ -77,6 +80,67 @@ footer a { color: var(--muted); }
 </style>
 </head>
 <body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<script>
+// The night behind the home page: stars, a slow aurora, three ranges of snowy peaks and falling snow, drawn in pixel
+// art at a third of screen resolution and scaled up crisp. Still for players who prefer less motion; paused when hidden.
+(function () {
+  const cv = document.getElementById("sky"), g = cv.getContext("2d");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches, S = 3;
+  let W = 0, H = 0, stars = [], snow = [], ridges = [], raf = 0, t0 = performance.now();
+  const rnd = (i, s) => { const x = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
+  function ridge(seed, base, amp, rough) {
+    const pts = []; for (let x = 0; x <= W; x++) {
+      let y = 0, f = 1 / 90, a = amp; for (let o = 0; o < 4; o++) { const p = x * f + seed * 10, i = Math.floor(p), k = p - i, s = k * k * (3 - 2 * k); y += (rnd(i, seed + o) * (1 - s) + rnd(i + 1, seed + o) * s) * a; f *= 2.1; a *= rough; }
+      pts.push(Math.round(base - y));
+    } return pts;
+  }
+  function setup() {
+    W = Math.ceil(innerWidth / S); H = Math.ceil(innerHeight / S); cv.width = W; cv.height = H;
+    stars = Array.from({ length: Math.round(W * H / 260) }, (_, i) => ({ x: Math.floor(rnd(i, 1) * W), y: Math.floor(rnd(i, 2) * H * .62), b: .35 + rnd(i, 3) * .65, p: rnd(i, 4) * 6.28 }));
+    snow = Array.from({ length: Math.round(W / 4) }, (_, i) => ({ x: rnd(i, 5) * W, y: rnd(i, 6) * H, v: 4 + rnd(i, 7) * 8, d: rnd(i, 8) * 6.28 }));
+    ridges = [ridge(1, H * .70, H * .32, .5), ridge(2, H * .84, H * .28, .52), ridge(3, H * 1.0, H * .24, .55)].map((r, k) => ({ r, snowline: Math.min(...r) + H * (.07 + k * .02), seed: k }));
+  }
+  const COL = [["#2a4b74", "#c4d8ec"], ["#16304f", "#93b2d2"], ["#08142a", "#5d7fa6"]];
+  function draw(now) {
+    const t = (now - t0) / 1000;
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#040914"); sky.addColorStop(.45, "#0a1a33"); sky.addColorStop(.8, "#25507e"); sky.addColorStop(1, "#33679a");
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    for (const s of stars) { g.globalAlpha = s.b * (still ? 1 : .65 + .35 * Math.sin(t * 1.3 + s.p)); g.fillStyle = "#e8f4ff"; g.fillRect(s.x, s.y, 1, 1); }
+    // Aurora: soft curtains of glacier green and teal, drifting.
+    for (let band = 0; band < 3; band++) {
+      const col = ["124, 240, 192", "110, 214, 230", "150, 140, 255"][band], top = H * (.12 + band * .07);
+      for (let x = 0; x < W; x += 1) {
+        const wave = Math.sin(x / (60 + band * 25) + t * (.12 + band * .05) + band * 2) * 14 + Math.sin(x / 23 + t * .3 + band) * 5;
+        const len = 18 + 14 * (.5 + .5 * Math.sin(x / 37 + t * .2 + band * 1.7)), y0 = Math.round(top + wave);
+        const a = (.26 - band * .06) * (.55 + .45 * Math.sin(x / 50 + t * .4 + band));
+        const gr = g.createLinearGradient(0, y0, 0, y0 + len); gr.addColorStop(0, `rgba(${col}, 0)`); gr.addColorStop(.35, `rgba(${col}, ${a})`); gr.addColorStop(1, `rgba(${col}, 0)`);
+        g.globalAlpha = 1; g.fillStyle = gr; g.fillRect(x, y0, 1, len);
+      }
+    }
+    g.globalAlpha = 1;
+    // Three ranges, far to near, each with snow on its upper slopes.
+    ridges.forEach(({ r, snowline, seed }, k) => {
+      const [rock, snowc] = COL[k];
+      for (let x = 0; x < W; x++) {
+        const y = r[x]; g.fillStyle = rock; g.fillRect(x, y, 1, H - y);
+        const line = Math.round(snowline + Math.sin(x / 9 + seed * 3) * 3 + Math.sin(x / 27 + seed) * 5);    // a soft, wavy snow line
+        if (y < line) { g.fillStyle = snowc; g.fillRect(x, y, 1, line - y); }
+        if (x > 0 && r[x - 1] > y) { g.fillStyle = "rgba(255, 255, 255, .25)"; g.fillRect(x, y, 1, 1); }   // a lit edge on the climbing side
+      }
+      const mist = g.createLinearGradient(0, H * .6, 0, H); mist.addColorStop(0, "rgba(37, 80, 126, 0)"); mist.addColorStop(1, `rgba(37, 80, 126, ${.18 - k * .05})`); g.fillStyle = mist; g.fillRect(0, H * .6, W, H * .4);
+    });
+    // Snow.
+    g.fillStyle = "#eef6ff";
+    for (const f of snow) { if (!still) { f.y += f.v / 60; f.x += Math.sin(t + f.d) * .15; if (f.y > H) { f.y = -2; f.x = Math.random() * W; } } g.globalAlpha = .7; g.fillRect(Math.round(f.x), Math.round(f.y), 1, 1); }
+    g.globalAlpha = 1;
+    if (!still && !document.hidden) raf = requestAnimationFrame(draw);
+  }
+  setup(); draw(performance.now());
+  addEventListener("resize", () => { cancelAnimationFrame(raf); setup(); draw(performance.now()); });
+  document.addEventListener("visibilitychange", () => { cancelAnimationFrame(raf); if (!document.hidden) draw(performance.now()); });
+})();
+</script>
 <header class="top">
   <a class="brand" href="./" aria-label="Deeple home">Deep<span>le</span></a>
   <nav class="nav" aria-label="Main">

@@ -132,8 +132,8 @@
     // A boot kicking into snow: a soft thump and the squeak-crunch of front points going in.
     step(g, t, o = {}) {
       const pan = o.pan || 0;
-      burst(g, { t, dur: 0.05, gain: 0.07, type: "lowpass", f: 420, kind: "brown", pan });
-      crunch(g, { t, n: 7, spread: 0.07, lo: 1300, hi: 3600, gain: 0.035, q: 0.8, pan });
+      burst(g, { t, dur: 0.06, gain: 0.2, type: "lowpass", f: 420, kind: "brown", pan });
+      crunch(g, { t, n: 7, spread: 0.07, lo: 1300, hi: 3600, gain: 0.1, q: 0.8, pan });
     },
     // A condition secured: a clear, satisfying tick, a step up a major pentatonic scale for each successive hold.
     hold(g, t, o = {}) {

@@ -32,7 +32,7 @@
     { rarity: "Epic", name: "Ridge Run", color: "#ff7eb0", note: "3 holds in one swing" },
     { rarity: "Legendary", name: "Summit Strike", color: "#7cf0c0", note: "4+ holds in one swing" },
   ];
-  const tierOf = gain => TIERS[Math.min(4, Math.round((gain || 0) / 1000))];
+  const tierOf = gain => TIERS[Math.min(4, Math.round((gain || 0) / (stages.length > 1 ? 500 : 1000)))];
 
   // ---------- Configuration ----------
   const PARAMS = new URLSearchParams(location.search);
@@ -117,16 +117,30 @@
     $("#scene").addEventListener("pointerdown", go);
     addEventListener("keydown", e => { if (e.key === "Escape" || e.key === " ") go(); });
   }
-  const gauge = alt => { const g = $("#gauge"); g.querySelector("i").style.height = `${alt / 60}%`; const b = g.querySelector("b"); b.style.bottom = `${alt / 60}%`; b.textContent = m(alt); };
+  const gauge = alt => { const g = $("#gauge"), pct = 100 * alt / (stages.length ? maxAlt() : 6000); g.querySelector("i").style.height = `${pct}%`; const b = g.querySelector("b"); b.style.bottom = `${pct}%`; b.textContent = m(alt); };
 
   // ---------- State ----------
   let mode = "daily";             // "daily" (ranked, once) or "practice" (a past day, replayable, stored nowhere)
   let day = TODAY, puzzle = null, matcher = null, picks = [], done = false, practiceData = null, phase = "loading";
   let pending = null;
   let isAdmin = false, adminRun = false;   // an admin replaying any day (unranked, stored nowhere)             // the recognised name waiting for "Swing"
-  const held = () => picks.reduce((t, p) => t | p.mask, 0);
-  const altitude = () => R.bits(held()) * R.PER_HOLD;
-  const saveLocal = () => { if (mode === "daily") store.set("day:" + day, { picks, done, at: Date.now(), category: puzzle && puzzle.category }); };
+  // A day is one or more stages climbed in order (Base Camp, High Camp, Summit), three picks and six holds each.
+  // Picks are numbered 1-9 across the day; stage s (0-based) uses picks 3s+1..3s+3.
+  let stages = [], stage = 0;
+  const STAGE_NAMES = ["Base Camp", "High Camp", "Summit"];
+  const stageOf = slot => Math.floor((slot - 1) / 3);
+  const sp = (s = stage) => picks.filter(p => stageOf(p.slot) === s);
+  const heldOf = s => sp(s).reduce((t, p) => t | p.mask, 0);
+  const held = () => heldOf(stage);
+  const perHold = () => stages.length > 1 ? 500 : 1000;
+  const maxAlt = () => 6 * perHold() * Math.max(1, stages.length);
+  const altitude = () => stages.reduce((t, _, k) => t + R.bits(heldOf(k)) * perHold(), 0);
+  const sceneAlt = a => a * 6000 / maxAlt();
+  const stageOver = k => sp(k).length >= 3 || heldOf(k) === 63;
+  const nextSlot = () => { for (let k = 0; k < stages.length; k++) if (!stageOver(k)) return k * 3 + sp(k).length + 1; return null; };
+  const setStage = k => { stage = k; puzzle = stages[k].puzzle; matcher = stages[k].matcher; };
+  const multi = () => stages.length > 1;
+  const saveLocal = () => { if (mode === "daily") store.set("day:" + day, { picks, done, at: Date.now(), category: stages.map(x => x.puzzle.category).join(" · "), alt: altitude(), max: maxAlt() }); };
 
   // Names arrive compact ([answer_id, name, canonical name if different]); older days may use objects.
   const unpack = pz => { pz.names = (pz.names || []).map(x => Array.isArray(x) ? { answer_id: x[0], name: x[1], canon: x[2] || x[1] } : x); return pz; };
@@ -135,14 +149,16 @@
     phase = "loading"; render();
     try {
       const d = await api.day(day);
-      if (!d || !d.puzzle) { phase = "nopuzzle"; return render(); }
-      puzzle = unpack(d.puzzle); matcher = Match.create(puzzle.names);
+      if (!d || !(d.puzzle || (d.stages && d.stages.length))) { phase = "nopuzzle"; return render(); }
+      stages = (d.stages && d.stages.length ? d.stages : [{ puzzle: d.puzzle }]).map(x => { const pz = unpack(x.puzzle); return { puzzle: pz, matcher: Match.create(pz.names) }; });
       const pr = await api.progress(day).catch(() => store.get("day:" + day, null) || { picks: [] });
-      picks = (pr.picks || []).map(p => ({ answer_id: p.answer_id, name: p.name, mask: p.mask, gain: p.gain }));
-      done = !!pr.done || picks.length >= 3 || held() === 63;
+      picks = (pr.picks || []).map((p, i) => ({ slot: p.slot || i + 1, answer_id: p.answer_id, name: p.name, mask: p.mask, gain: p.gain }));
+      const ns = nextSlot(); done = !!pr.done || ns === null;
+      setStage(ns === null ? stages.length - 1 : stageOf(ns));
       saveLocal();
-      if (scene.setRoute) scene.setRoute(Array.from({ length: R.bits(held()) }, (_, i) => i * 1000));
-      scene.setAltitude(altitude(), { instant: true, summit: done && altitude() === 6000 }); gauge(altitude());
+      const total = Math.round(altitude() / perHold());
+      if (scene.setRoute) scene.setRoute(Array.from({ length: total }, (_, i) => sceneAlt(i * perHold())));
+      scene.setAltitude(sceneAlt(altitude()), { instant: true, summit: done && altitude() === maxAlt() }); gauge(altitude());
       phase = done ? "result" : "intro"; render();
       if (done) showResult();
       else if (!store.get("tutorial-seen", false) && !TEST) openTutorial();
@@ -162,15 +178,17 @@
     if (phase === "intro") return renderIntro(c);
     if (phase === "play") return renderPlay(c);
     if (phase === "result") return renderResultShell(c);
+    if (phase === "stage") return stageClear();
   }
   function holdsList(final) {
     const list = h("ul.holds", { "aria-label": "The six conditions" });
+    const mine = sp();
     puzzle.conditions.forEach((cond, i) => {
-      const by = picks.findIndex(p => (p.mask & ~picks.slice(0, picks.indexOf(p)).reduce((t, q) => t | q.mask, 0)) >> i & 1);
+      const by = mine.findIndex((p, k) => (p.mask & ~mine.slice(0, k).reduce((t, q) => t | q.mask, 0)) >> i & 1);
       const got = by >= 0;
       const li = h(`li.hold${got ? ".got" : final ? ".missed" : ""}`, { "data-i": i, "aria-label": `${cond.text}: ${got ? `secured by pick ${by + 1}` : final ? "missed" : "open"}` },
         h("span.mk", got ? String(by + 1) : ""), h("span", cond.text));
-      if (got) li.style.setProperty("--tc", tierOf(picks[by].gain).color);
+      if (got) li.style.setProperty("--tc", tierOf(mine[by].gain).color);
       add(list, li);
     });
     return list;
@@ -178,10 +196,11 @@
   const AXE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21 16.5 4.5M12 4.5c2.2-1.4 5-1.6 7.5-.6-1.7.6-3.2 1.7-4.2 3.1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function picksRow() {
     const row = h("div.picks");
+    const mine = sp();
     for (let i = 0; i < 3; i++) {
-      const p = picks[i], n = h("span.n"); n.innerHTML = AXE; add(n, `Pick ${i + 1}`);
+      const p = mine[i], n = h("span.n"); n.innerHTML = AXE; add(n, `Pick ${i + 1}`);
       if (p) { const t = tierOf(p.gain), el = h("div.pick.done", n, h("b", { title: p.name }, p.name), h("span.gain", `+${m(p.gain)}`, h("em", t.rarity))); el.style.setProperty("--tc", t.color); add(row, el); }
-      else add(row, h(`div.pick${i === picks.length && !done ? ".next" : ""}`, n, h("span.empty", i === picks.length && !done ? "Your next pick" : "—")));
+      else add(row, h(`div.pick${i === mine.length && !done ? ".next" : ""}`, n, h("span.empty", i === mine.length && !done ? "Your next pick" : "—")));
     }
     return row;
   }
@@ -195,9 +214,9 @@
     c.classList.add("intro");
     add(c, h("p.eyebrow", mode === "practice" ? `${adminRun ? "Admin run" : "Practice climb"} · expedition #${day}` : `Daily expedition #${String(day).padStart(3, "0")}`),
       h("p.title", "Ascent"),
-      h("p.lede", "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
-      signpost("Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
-      h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); startPlay(); } }, started ? `Continue the climb · ${3 - picks.length} pick${3 - picks.length === 1 ? "" : "s"} left` : "Start climbing"),
+      h("p.lede", multi() ? `Today's expedition has ${stages.length} climbs: ${STAGE_NAMES.slice(0, stages.length).join(", then ")}. Each has three ice picks and six holds, and each is harder than the last.` : "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
+      signpost(multi() ? `${STAGE_NAMES[stage]} · stage ${stage + 1} of ${stages.length}` : "Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
+      h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); startPlay(); } }, started ? `Continue the climb · ${3 - sp().length} pick${3 - sp().length === 1 ? "" : "s"} left${multi() ? ` at ${STAGE_NAMES[stage]}` : ""}` : "Start climbing"),
       h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), h("span", { style: "color:var(--faint)" }, "·"), h("button.link", { type: "button", onclick: openPractice }, "Practice"), h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", "One ranked expedition a day. No timer: take as long as you like.") : h("p.fine", "Practice climbs don't count towards rankings or streaks."));
   }
@@ -212,7 +231,7 @@
     const go = h("button.btn", { type: "submit", id: "go" }, "Check");
     const form = h("form.entry", { onsubmit: e => { e.preventDefault(); submit(); } }, input, go);
     input.addEventListener("input", () => { if (pending) { pending = null; go.textContent = "Check"; go.classList.remove("swing"); hint(""); } });
-    add(c, signpost(`Pick ${Math.min(3, picks.length + 1)} of 3 · #${String(day).padStart(3, "0")}`),
+    add(c, signpost(`${multi() ? STAGE_NAMES[stage] + " · " : ""}Pick ${Math.min(3, sp().length + 1)} of 3 · #${String(day).padStart(3, "0")}`),
       h("p.rule", puzzle.category_rule || "", h("button.link", { type: "button", onclick: openTutorial }, "Rules")), holdsList(false), picksRow(), form, h("p.hint#hint", { role: "status" }));
   }
   const singular = cat => { const w = String(cat).toLowerCase(); return /ies$/.test(w) ? w.slice(0, -3) + "y" : /(ches|shes|xes|sses)$/.test(w) ? w.slice(0, -2) : /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w; };
@@ -232,7 +251,7 @@
         h("button.link", { type: "button", onclick: () => suggest(text) }, "It should count"));
     }
     const e = j.entry;
-    if (picks.some(p => p.answer_id === e.answer_id)) return hint(`You've already climbed with ${e.canon || e.name}. No pick used.`, "warn");
+    if (sp().some(p => p.answer_id === e.answer_id)) return hint(`You've already climbed with ${e.canon || e.name}. No pick used.`, "warn");
     pending = e; go.textContent = `Swing: ${shorten(e.name)}`; go.classList.add("swing");
     hint(j.status === "suggest" ? h("span", "Did you mean ", h("b", e.name), "? Swing to commit it, or keep typing.") : h("span", "Swing to commit ", h("b", e.name), ". A pick can't be changed once it's in."), "");
     go.focus({ preventScroll: true });
@@ -245,7 +264,7 @@
   async function commit(e) {
     if (busy) return; busy = true; S.unlock();
     const go = $("#go"), input = $("#answer"); go.disabled = true; input.disabled = true;
-    const before = altitude(), slot = picks.length + 1;
+    const before = altitude(), slot = nextSlot();
     let r;
     try {
       r = mode === "practice" ? practicePick(slot, e.name) : await api.pick(day, slot, e.name);
@@ -256,8 +275,8 @@
       return hint("Couldn't reach the mountain, so nothing was used. Check your connection and swing again.", "warn");
     }
     pending = null;
-    picks.push({ answer_id: r.answer_id, name: r.name, mask: r.mask, gain: r.gain });
-    done = !!r.done; saveLocal();
+    picks.push({ slot, answer_id: r.answer_id, name: r.name, mask: r.mask, gain: r.gain });
+    done = nextSlot() === null; const cleared = !done && stageOver(stage), pn = sp().length; saveLocal();
     if (mode === "daily") track("pick", { slot, gain: r.gain });
     const after = altitude(), newHolds = R.bits(r.fresh);
     // The climb: an axe swing per new hold, each landing with its hold lighting up; then up the face.
@@ -272,25 +291,39 @@
     card().classList.add("climbing"); fitScene();
     tierSign(tier, r.gain);
     let struck = 0;   // the scene numbers holds across the whole climb; count this pick's own
-    await scene.climb(before, after, { holds: newHolds, speed: calmClimb ? 1 : 0.5, onHold: () => {
+    await scene.climb(sceneAlt(before), sceneAlt(after), { holds: newHolds, speed: calmClimb ? 1 : 0.5, onHold: () => {
       const i = freshBits[struck++]; const li = i != null && document.querySelector(`.hold[data-i="${i}"]`);
-      if (li) { li.style.setProperty("--tc", tier.color); li.classList.add("got", "flash"); li.querySelector(".mk").textContent = String(slot); }
-      countUp(before + struck * R.PER_HOLD); gauge(Math.min(after, before + struck * R.PER_HOLD));
+      if (li) { li.style.setProperty("--tc", tier.color); li.classList.add("got", "flash"); li.querySelector(".mk").textContent = String(pn); }
+      countUp(before + struck * perHold()); gauge(Math.min(after, before + struck * perHold()));
       if (scene.fallback) S.play("hold", { step: struck - 1 });
     } }).catch(() => {});
     card().classList.remove("climbing"); fitScene();
-    for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li && !li.classList.contains("got")) { li.style.setProperty("--tc", tier.color); li.classList.add("got"); li.querySelector(".mk").textContent = String(slot); } }
+    for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li && !li.classList.contains("got")) { li.style.setProperty("--tc", tier.color); li.classList.add("got"); li.querySelector(".mk").textContent = String(pn); } }
     gauge(after); countUp(after); S.ambience && S.ambience(after);
     busy = false;
     hint(r.gain ? `${r.name}: ${tier.rarity} ${tier.name}, +${m(r.gain)}${R.bits(r.mask & ~r.fresh) ? ` (and ${R.bits(r.mask & ~r.fresh)} already secured)` : ""}.` : `${r.name} met nothing new: a slip, +0 m.`, r.gain ? "good" : "warn");
     if (done) {
-      if (after === 6000) { if (scene.fallback) S.play("summit"); await scene.summit().catch(() => {}); }
-      if (mode === "daily") track("finish", { holds: R.bits(held()), picks: picks.length });
-      setTimeout(() => { phase = "result"; render(); showResult(); }, after === 6000 ? 300 : 900);
+      if (after === maxAlt()) { if (scene.fallback) S.play("summit"); await scene.summit().catch(() => {}); }
+      if (mode === "daily") track("finish", { holds: Math.round(after / perHold()), picks: picks.length });
+      setTimeout(() => { phase = "result"; render(); showResult(); }, after === maxAlt() ? 300 : 900);
+    } else if (cleared) {
+      setTimeout(() => { phase = "stage"; render(); }, 900);
     } else {
       const i = $("#answer"); if (i) { i.disabled = false; i.value = ""; i.placeholder = `Name ${/^[aeiou]/i.test(puzzle.category) ? "an" : "a"} ${singular(puzzle.category)}…`; i.focus({ preventScroll: true }); }
       const g = $("#go"); if (g) g.disabled = false;
     }
+  }
+  // Between stages: what this camp took, and the next climb.
+  function stageClear() {
+    document.querySelectorAll(".float-gain, .tier-pop").forEach(n => n.remove());
+    const k = stage, got = R.bits(heldOf(k)), next = k + 1, c = card(); c.textContent = ""; c.classList.remove("intro"); c.classList.add("results");
+    add(c, h("p.eyebrow", `${STAGE_NAMES[k]} reached · stage ${k + 1} of ${stages.length}`),
+      h("div.summit-head", h("h2", fmt(altitude()), h("small", "m"))),
+      h("p.sub", `${got} of 6 holds at ${STAGE_NAMES[k]}${got === 6 ? ", a clean sweep" : ""}. ${fmt(maxAlt() - altitude())} m still above you.`),
+      h("div.signpost", { style: "margin-top:12px" }, h("div.plaque", h("small", `Next · ${STAGE_NAMES[next]}`), h("h1", stages[next].puzzle.category))),
+      stages[next].puzzle.category_rule ? h("p.rule", stages[next].puzzle.category_rule) : null,
+      h("button.btn.wide#next-stage", { type: "button", onclick: () => { card().classList.remove("results"); setStage(next); startPlay(); } }, `Climb on to ${STAGE_NAMES[next]}`));
+    fitScene();
   }
   // The tier sign over the mountain, and the altitude readout counting up as each hold is set.
   function tierSign(t, gain) {
@@ -310,9 +343,10 @@
   }
   // Practice: scored in the browser from the past day's masks.
   function practicePick(slot, name) {
-    const x = practiceData.masks[name] || practiceData.masks[Match.norm(name)];
+    const masks = practiceData.stages && practiceData.stages[stage] ? practiceData.stages[stage].masks : practiceData.masks;
+    const x = masks[name] || masks[Match.norm(name)];
     const fresh = x[2] & ~held();
-    return { slot, answer_id: x[0], name: x[1], mask: x[2], fresh, gain: R.bits(fresh) * R.PER_HOLD, done: slot === 3 || (held() | x[2]) === 63 };
+    return { slot, answer_id: x[0], name: x[1], mask: x[2], fresh, gain: R.bits(fresh) * perHold() };
   }
 
   // ---------- Results ----------
@@ -320,35 +354,43 @@
   async function showResult() {
     document.querySelectorAll(".float-gain, .tier-pop").forEach(n => n.remove());
     const c = card(); c.textContent = ""; c.classList.add("results");
-    const alt = altitude(), holds = R.bits(held()), summit = holds === 6;
-    add(c, h("p.eyebrow", mode === "practice" ? `Practice · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${puzzle.category}`),
-      h("div.summit-head", h("h2", fmt(alt), h("small", "m")), summit ? h("span.flag", picks.length < 3 ? "Summit · alpine style" : "Summit") : null),
-      h("p.sub", summit ? `All six holds with ${picks.length} pick${picks.length === 1 ? "" : "s"}.` : `${holds} of 6 holds · ${picks.length} picks used · ${fmt(6000 - alt)} m short of the summit`));
-    // Each pick: what it secured, what it repeated.
-    const legs = h("div.legs"); let before = 0;
-    picks.forEach((p, k) => {
-      const ul = h("ul"); puzzle.conditions.forEach((cond, i) => { if (p.mask >> i & 1) add(ul, h(`li${before >> i & 1 ? ".again" : ""}`, { title: before >> i & 1 ? "already secured" : "" }, cond.text)); });
-      const t = tierOf(p.gain), leg = h("div.leg", h("span.pn", `P${k + 1}`), h("span.t", p.name), h("span.alt", `+${m(p.gain)}`, h("em", t.rarity === "Slip" ? "Slip" : `${t.rarity} · ${t.name}`)),
-        ul.childNodes.length ? ul : h("ul", h("li.again", "Met none of the conditions")));
-      leg.style.setProperty("--tc", t.color); if (!p.gain) leg.classList.add("slip"); add(legs, leg);
-      before |= p.mask;
+    const alt = altitude(), max = maxAlt(), holds = Math.round(alt / perHold()), summit = alt === max, allHolds = 6 * stages.length;
+    add(c, h("p.eyebrow", mode === "practice" ? `${adminRun ? "Admin run" : "Practice"} · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${multi() ? `${stages.length}-stage expedition` : puzzle.category}`),
+      h("div.summit-head", h("h2", fmt(alt), h("small", "m")), summit ? h("span.flag", picks.length < 3 * stages.length ? "Summit · alpine style" : "Summit") : null),
+      h("p.sub", summit ? `All ${allHolds} holds with ${picks.length} pick${picks.length === 1 ? "" : "s"}.` : `${holds} of ${allHolds} holds · ${picks.length} picks used · ${fmt(max - alt)} m short of the summit`));
+    // Each stage: its route (what each pick secured and repeated), what was missed, and what was within reach.
+    const boxes = stages.map((st, k) => {
+      const legs = h("div.legs"); let before = 0;
+      sp(k).forEach((p, j) => {
+        const ul = h("ul"); st.puzzle.conditions.forEach((cond, i) => { if (p.mask >> i & 1) add(ul, h(`li${before >> i & 1 ? ".again" : ""}`, { title: before >> i & 1 ? "already secured" : "" }, cond.text)); });
+        const t = tierOf(p.gain), leg = h("div.leg", h("span.pn", `P${j + 1}`), h("span.t", p.name), h("span.alt", `+${m(p.gain)}`, h("em", t.rarity === "Slip" ? "Slip" : `${t.rarity} · ${t.name}`)),
+          ul.childNodes.length ? ul : h("ul", h("li.again", "Met none of the conditions")));
+        leg.style.setProperty("--tc", t.color); if (!p.gain) leg.classList.add("slip"); add(legs, leg);
+        before |= p.mask;
+      });
+      const missed = st.puzzle.conditions.filter((_, i) => !(heldOf(k) >> i & 1));
+      const near = h("div"), sols = h("div");
+      add(c, h("h3", multi() ? `${STAGE_NAMES[k]} · ${st.puzzle.category} · ${R.bits(heldOf(k))}/6` : "Your route"), legs,
+        missed.length ? h("div", h("h3", "Missed"), h("ul.missed-list", missed.map(x => h("li", x.text)))) : null, near, sols);
+      return { near, sols };
     });
-    add(c, h("h3", "Your route"), legs);
-    const missed = puzzle.conditions.filter((_, i) => !(held() >> i & 1));
-    if (missed.length) add(c, h("h3", "Missed"), h("ul.missed-list", missed.map(x => h("li", x.text))));
-    const near = h("div"), dist = h("div"), sols = h("div"), friends = h("div"), share = h("div");
-    add(c, near, dist, sols, friends, share, h("div.row", { style: "margin-top:14px" }, h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
+    const dist = h("div"), friends = h("div"), share = h("div");
+    add(c, dist, friends, share, h("div.row", { style: "margin-top:14px" }, h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", nextIn()) : null);
     // Community (real finished expeditions only).
     let st = null;
     if (mode === "daily") { try { st = await api.stats(day, alt); } catch { st = null; } }
     renderDist(dist, st, holds);
     renderShare(share, st);
-    // The reveal: solutions and what was within reach.
+    // The reveal per stage: solutions and what was within reach.
     try {
-      const rv = mode === "practice" ? { solutions: practiceData.solutions, answers: practiceAnswers() } : await api.reveal(day);
-      renderReveal(near, sols, rv);
-    } catch { add(sols, h("p.fine", "Solutions appear here once you've finished.")); }
+      const rv = mode === "practice" ? null : await api.reveal(day);
+      boxes.forEach((bx, k) => {
+        const src = mode === "practice" ? (practiceData.stages ? practiceData.stages[k] : practiceData) : rv && rv.stages && rv.stages[k] ? rv.stages[k] : rv;
+        const answers = mode === "practice" ? stageAnswers(k) : (src && src.answers) || [];
+        renderReveal(bx.near, bx.sols, { solutions: src && src.solutions, answers, combos: !multi() && rv ? rv.combos : [], popular: !multi() && rv ? rv.popular : [] }, k);
+      });
+    } catch { add(boxes[0].sols, h("p.fine", "Solutions appear here once you've finished.")); }
     if (mode === "daily" && !OFFLINE && A && A.signedIn) renderFriends(friends);
   }
   function nextIn() { const now = new Date(), t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now; const hh = Math.floor(t / 36e5), mm = Math.floor(t % 36e5 / 6e4); return `The next expedition opens in ${hh} h ${mm} min.`; }
@@ -357,38 +399,39 @@
     if (!st || !st.n || st.n < MIN_STATS) return;
     add(box, h("h3", "Today's climbers"));
     const below = st.below_pct || 0, tied = st.tied_pct || 0, max = Math.max(...st.hist, 1);
-    add(box, h("div.standing", h("b", `${Math.round(below)}%`), h("span", mine === 0 ? `of today's climbers also stayed at base camp.` : `You reached ${m(mine * 1000)} and outperformed ${Math.round(below)}% of today's players${tied > 0 ? ` (${Math.round(tied)}% reached the same height)` : ""}.`)));
+    const per = st.per_hold || perHold(), top = st.hist.length - 1;
+    add(box, h("div.standing", h("b", `${Math.round(below)}%`), h("span", mine === 0 ? `of today's climbers also stayed at base camp.` : `You reached ${m(mine * per)} and outperformed ${Math.round(below)}% of today's players${tied > 0 ? ` (${Math.round(tied)}% reached the same height)` : ""}.`)));
     // One rung per altitude, summit at the top (drawn bottom-up, so the DOM runs 0 m to 6,000 m).
-    const bars = h("div.dist", { role: "img", "aria-label": `Results of ${fmt(st.n)} expeditions: ` + st.hist.map((n, i) => `${i * 1000} m: ${n}`).join(", ") });
-    st.hist.forEach((n, i) => { const b = h(`div.bar${i === mine ? ".me" : ""}`, { title: `${fmt(i * 1000)} m: ${fmt(n)} player${n === 1 ? "" : "s"}` }, h("span.lab", i === 6 ? "Summit" : i === 0 ? "Base" : `${i},000`), h("i"), h("span.pct", `${Math.round(100 * n / st.n)}%`)); b.querySelector("i").style.setProperty("--w", `${100 * n / max}%`); add(bars, b); });
+    const bars = h("div.dist", { role: "img", "aria-label": `Results of ${fmt(st.n)} expeditions: ` + st.hist.map((n, i) => `${i * per} m: ${n}`).join(", ") });
+    st.hist.forEach((n, i) => { const b = h(`div.bar${i === mine ? ".me" : ""}`, { title: `${fmt(i * per)} m: ${fmt(n)} player${n === 1 ? "" : "s"}` }, h("span.lab", i === top ? "Summit" : i === 0 ? "Base" : fmt(i * per)), h("i"), h("span.pct", `${Math.round(100 * n / st.n)}%`)); b.querySelector("i").style.setProperty("--w", `${100 * n / max}%`); add(bars, b); });
     add(box, bars, h("table.register", h("tbody",
       h("tr", h("td", "Climbers who finished today"), h("td", fmt(st.n))), h("tr", h("td", "Average altitude"), h("td", m(st.mean || 0))),
       h("tr", h("td", "Median altitude"), h("td", m(st.median || 0))), h("tr", h("td", "Reached the summit"), h("td", `${st.summit_pct || 0}%`)))),
       h("p.fine", "Outperformed: the share of today's finished expeditions that ended lower than yours. Equal altitudes are ties."));
   }
-  function practiceAnswers() { return puzzle.names.filter(x => x.name === x.canon).map(x => [x.answer_id, x.name, (practiceData.masks[x.name] || [0, 0, 0])[2]]); }
+  function stageAnswers(k) { const masks = practiceData.stages && practiceData.stages[k] ? practiceData.stages[k].masks : practiceData.masks; return stages[k].puzzle.names.filter(x => x.name === x.canon).map(x => [x.answer_id, x.name, (masks[x.name] || [0, 0, 0])[2]]); }
   // The near miss: one changed pick that would have climbed highest (most familiar answer first), and verified solutions.
-  function renderReveal(nearBox, solBox, rv) {
-    const answers = (rv && rv.answers) || [];
-    if (answers.length && R.bits(held()) < 6) {
+  function renderReveal(nearBox, solBox, rv, sk = 0) {
+    const answers = (rv && rv.answers) || [], mine = sp(sk), base = (sk === 0 ? 0 : 0);
+    if (answers.length && R.bits(heldOf(sk)) < 6) {
       let best = null;
-      picks.forEach((p, k) => {
-        const others = picks.filter((_, j) => j !== k).reduce((t, q) => t | q.mask, 0);
+      mine.forEach((p, k) => {
+        const others = mine.filter((_, j) => j !== k).reduce((t, q) => t | q.mask, 0);
         for (const [id, name, mask] of answers) {
-          if (picks.some(q => q.answer_id === id)) continue;
+          if (mine.some(q => q.answer_id === id)) continue;
           const got = R.bits(others | mask);
           if (!best || got > best.got) best = { k, name, got };
         }
       });
-      if (best && best.got > R.bits(held())) add(nearBox, h("h3", "So close"), h("p.callout", `Replacing ${picks[best.k].name} with `, h("b", best.name), ` would have reached ${best.got === 6 ? "the summit" : m(best.got * 1000)}.`));
+      if (best && best.got > R.bits(heldOf(sk))) add(nearBox, h("h3", "So close"), h("p.callout", `Replacing ${mine[best.k].name} with `, h("b", best.name), ` would have ${best.got === 6 ? (multi() ? `secured all six holds at ${STAGE_NAMES[sk]}` : "reached the summit") : multi() ? `secured ${best.got} of 6 holds` : `reached ${m(best.got * 1000)}`}.`));
     }
     const s = rv && rv.solutions;
     if (s && s.perfect && s.perfect.length) {
-      add(solBox, h("h3", "Routes to the summit"));
+      add(solBox, h("h3", multi() ? `Routes to the top of ${STAGE_NAMES[sk]}` : "Routes to the summit"));
       const fam = s.familiar || s.perfect[0];
       add(solBox, h("div.sol", h("b", fam.join(" + ")), s.familiar ? h("span", { style: "color:var(--muted)" }, " · familiar answers") : null));
       s.perfect.filter(x => x.join() !== fam.join()).slice(0, 2).forEach(x => add(solBox, h("div.sol", x.join(" + "))));
-      if (s.minPicks === 2) add(solBox, h("p.fine", "The summit can even be reached with just two picks."));
+      if (s.minPicks === 2) add(solBox, h("p.fine", "All six holds can even be secured with just two picks."));
       if (s.count) add(solBox, h("p.fine", `${fmt(s.count)} different perfect combinations exist.`));
     }
     if (rv && rv.combos && rv.combos.length) { add(solBox, h("h3", "Players' summit routes")); rv.combos.slice(0, 3).forEach(x => add(solBox, h("div.sol", x.names.join(" + "), h("span", { style: "color:var(--muted)" }, ` · ${fmt(x.n)} player${x.n === 1 ? "" : "s"}`)))); }
@@ -404,8 +447,9 @@
 
   // ---------- Sharing (spoiler-free) ----------
   function shareText(st) {
-    const lines = [`ASCENT #${String(day).padStart(3, "0")}`, `${fmt(altitude())} / 6,000 m${altitude() === 6000 ? " ⛰ summit" : ""}`];
-    picks.forEach((p, k) => lines.push(`Pick ${k + 1}: +${fmt(p.gain)} m · ${tierOf(p.gain).name}`));
+    const lines = [`ASCENT #${String(day).padStart(3, "0")}`, `${fmt(altitude())} / ${fmt(maxAlt())} m${altitude() === maxAlt() ? " ⛰ summit" : ""}`];
+    if (multi()) stages.forEach((_, k) => lines.push(`${STAGE_NAMES[k]}: ${sp(k).map(p => `+${fmt(p.gain)}`).join(" · ")}  (${R.bits(heldOf(k))}/6)`));
+    else picks.forEach((p, k) => lines.push(`Pick ${k + 1}: +${fmt(p.gain)} m · ${tierOf(p.gain).name}`));
     if (st && st.n >= MIN_STATS) lines.push(`Top ${Math.max(1, Math.round(100 - (st.below_pct || 0)))}% of players`);
     lines.push("deeplegame.com/ascent");
     return lines.join("\n");
@@ -420,13 +464,14 @@
   async function saveCard(st, status) {
     const W = 1200, H = 630, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d");
     const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#14284a"); sky.addColorStop(1, "#5d7fae"); g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    if (window.AscentScene && window.AscentScene.drawCard) { try { window.AscentScene.drawCard(g, W, H, { altitude: altitude(), gains: picks.map(p => p.gain), summit: altitude() === 6000 }); } catch (e) { console.error(e); } }
+    if (window.AscentScene && window.AscentScene.drawCard) { try { window.AscentScene.drawCard(g, W, H, { altitude: sceneAlt(altitude()), gains: picks.map(p => p.gain * 1000 / perHold()), summit: altitude() === maxAlt() }); } catch (e) { console.error(e); } }
     g.fillStyle = "rgba(8,16,30,.55)"; g.fillRect(0, 0, 520, H);
     g.fillStyle = "#f4f8ff"; g.font = "600 34px 'Pixelify Sans', Inter, sans-serif"; g.fillText("Deeple", 56, 84);
     g.fillStyle = "#8fd3ff"; g.font = "800 22px Inter, sans-serif"; g.fillText(`ASCENT #${String(day).padStart(3, "0")}`, 56, 128);
-    g.fillStyle = "#f4f8ff"; g.font = "900 76px Inter, sans-serif"; g.fillText(altitude() === 6000 ? "Summit" : m(altitude()), 56, 230);
-    g.fillStyle = "#a8bad6"; g.font = "600 26px Inter, sans-serif"; g.fillText(`${fmt(altitude())} / 6,000 m`, 56, 272);
-    picks.forEach((p, k) => { const t = tierOf(p.gain); g.fillStyle = t.color; g.font = "800 28px Inter, sans-serif"; g.fillText(`Pick ${k + 1}: +${fmt(p.gain)} m · ${t.name}`, 56, 340 + k * 44); });
+    g.fillStyle = "#f4f8ff"; g.font = "900 76px Inter, sans-serif"; g.fillText(altitude() === maxAlt() ? "Summit" : m(altitude()), 56, 230);
+    g.fillStyle = "#a8bad6"; g.font = "600 26px Inter, sans-serif"; g.fillText(`${fmt(altitude())} / ${fmt(maxAlt())} m`, 56, 272);
+    if (multi()) stages.forEach((_, k) => { g.fillStyle = "#cfefff"; g.font = "800 28px Inter, sans-serif"; g.fillText(`${STAGE_NAMES[k]}: ${R.bits(heldOf(k))}/6 holds`, 56, 340 + k * 44); });
+    else picks.forEach((p, k) => { const t = tierOf(p.gain); g.fillStyle = t.color; g.font = "800 28px Inter, sans-serif"; g.fillText(`Pick ${k + 1}: +${fmt(p.gain)} m · ${t.name}`, 56, 340 + k * 44); });
     if (st && st.n >= MIN_STATS) { g.fillStyle = "#7fe0b5"; g.font = "800 28px Inter, sans-serif"; g.fillText(`Top ${Math.max(1, Math.round(100 - (st.below_pct || 0)))}% of players`, 56, 500); }
     g.fillStyle = "#a8bad6"; g.font = "600 22px Inter, sans-serif"; g.fillText("deeplegame.com/ascent", 56, 580);
     try {
@@ -451,7 +496,8 @@
   async function startPractice(n, asAdmin) {
     try {
       const d = asAdmin ? await A.rpc("admin_ascent_day", { p_day: n }) : await api.practice(n); if (!d) throw new Error("none");
-      adminRun = !!asAdmin; mode = "practice"; day = n; practiceData = d; puzzle = unpack(d.puzzle); matcher = Match.create(puzzle.names); picks = []; done = false;
+      adminRun = !!asAdmin; mode = "practice"; day = n; practiceData = d; picks = []; done = false;
+      stages = (d.stages && d.stages.length ? d.stages : [{ puzzle: d.puzzle }]).map(x => { const pz = unpack(x.puzzle); return { puzzle: pz, matcher: Match.create(pz.names) }; }); setStage(0);
       if (scene.setRoute) scene.setRoute([]); scene.setAltitude(0, { instant: true, summit: false }); gauge(0); track("practice", { day: n });
       phase = "intro"; render();
     } catch { toast("That practice climb isn't available."); }
@@ -481,15 +527,15 @@
 
   // ---------- Menu: stats, rankings, account ----------
   function history() {
-    const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); const mm = k && k.match(/^deeple:ascent:day:(\d+)$/); if (mm) { const v = store.get("day:" + mm[1], null); if (v && v.done) out.push({ day: +mm[1], holds: R.bits(v.picks.reduce((t, p) => t | p.mask, 0)), picks: v.picks.length, category: v.category }); } }
+    const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); const mm = k && k.match(/^deeple:ascent:day:(\d+)$/); if (mm) { const v = store.get("day:" + mm[1], null); if (v && v.done) { const holds = R.bits(v.picks.reduce((t, p) => t | p.mask, 0)); out.push({ day: +mm[1], alt: v.alt != null ? v.alt : holds * 1000, max: v.max || 6000, picks: v.picks.length, category: v.category }); } } }
     return out.sort((a, b) => b.day - a.day);
   }
   function statsOf(list) {
-    const n = list.length, summits = list.filter(x => x.holds === 6).length, avg = n ? Math.round(list.reduce((t, x) => t + x.holds * 1000, 0) / n) : 0, best = Math.max(0, ...list.map(x => x.holds * 1000));
+    const top = x => x.alt >= x.max, n = list.length, summits = list.filter(top).length, avg = n ? Math.round(list.reduce((t, x) => t + x.alt, 0) / n) : 0, best = Math.max(0, ...list.map(x => x.alt));
     let streak = 0; const days = new Set(list.map(x => x.day)); for (let d = days.has(TODAY) ? TODAY : TODAY - 1; days.has(d); d--) streak++;
     const ach = [];
-    if (summits) ach.push(["First summit", "Reached 6,000 m"]);
-    if (list.some(x => x.holds === 6 && x.picks <= 2)) ach.push(["Alpine style", "A summit with two picks"]);
+    if (summits) ach.push(["First summit", "Reached the top of an expedition"]);
+    if (list.some(x => top(x) && x.picks < 3 * Math.round(x.max / 6000 * (x.max > 6000 ? 2 : 1)))) ach.push(["Alpine style", "A summit with picks to spare"]);
     if (streak >= 7 || bestStreak(days) >= 7) ach.push(["A week on the mountain", "Seven days in a row"]);
     if (summits >= 10) ach.push(["Ten summits", "Ten expeditions to the top"]);
     return { n, summits, avg, best, streak, perfectRate: n ? Math.round(100 * summits / n) : 0, ach };
@@ -499,14 +545,14 @@
     const dlg = $("#menu-dlg"); dlg.textContent = "";
     let list = history();
     if (!OFFLINE && A && A.signedIn) {
-      try { const rows = await A.rpc("ascent_history", {}); const have = new Set(list.map(x => x.day)); for (const x of rows) if (!have.has(x.day)) list.push(x); } catch { /* local only */ }
+      try { const rows = await A.rpc("ascent_history", {}); const have = new Set(list.map(x => x.day)); for (const x of rows) if (!have.has(x.day)) list.push({ day: x.day, alt: x.altitude != null ? x.altitude : x.holds * 1000, max: x.max || 6000, picks: x.picks, category: x.category }); } catch { /* local only */ }
     }
     const s = statsOf(list);
     add(dlg, h("h2", "Your expeditions"),
       h("div.figs", h("div.fig", h("b", fmt(s.n)), "Expeditions"), h("div.fig", h("b", fmt(s.summits)), "Summits"), h("div.fig", h("b", m(s.avg)), "Average"), h("div.fig", h("b", m(s.best)), "Highest"),
         h("div.fig", h("b", `${s.streak}`), "Day streak"), h("div.fig", h("b", `${s.perfectRate}%`), "Perfect rate")),
       s.ach.length ? h("div", h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Achievements"), h("div.legs", s.ach.map(([t, d]) => h("div.leg", h("div.t", h("b", t)), h("p.fine", { style: "margin:2px 0 0" }, d))))) : null,
-      h("div.legs", { style: "margin-top:12px" }, list.slice(0, 7).map(x => h("div.leg", h("div.t", h("b", `#${x.day}${x.category ? " · " + x.category : ""}`), h("span", x.holds === 6 ? "Summit" : m(x.holds * 1000)))))),
+      h("div.legs", { style: "margin-top:12px" }, list.slice(0, 7).map(x => h("div.leg", h("div.t", h("b", `#${x.day}${x.category ? " · " + x.category : ""}`), h("span", x.alt >= x.max ? "Summit" : m(x.alt)))))),
       h("div", { id: "rank-box" }), isAdmin ? h("div", { id: "admin-box" }) : null,
       h("div.row", { style: "margin-top:14px" },
         OFFLINE ? null : A && A.signedIn ? h("span.fine", `Signed in as ${A.profile.username}`) : h("button.btn.ghost", { type: "button", onclick: () => { dlg.close(); window.DeepleAccount && DeepleAccount.open(); } }, "Sign in to keep your stats"),
@@ -517,7 +563,7 @@
       h("p.fine", "Ascent's statistics and rankings are separate from Deeple Classic's."));
     dlg.showModal();
     if (isAdmin) adminList($("#admin-box"), dlg);
-    if (!OFFLINE) { try { const rk = await rpc("ascent_ranking", { p_day: TODAY, p_scope: "global" }); if (rk && rk.length) add($("#rank-box"), h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Today's ranking"), h("div.legs", rk.slice(0, 10).map(x => h("div.leg", h("div.t", h("b", `${x.place}. ${x.username}`), h("span", x.holds === 6 ? "Summit" : m(x.altitude))))))); } catch { /* none yet */ } }
+    if (!OFFLINE) { try { const rk = await rpc("ascent_ranking", { p_day: TODAY, p_scope: "global" }); if (rk && rk.length) add($("#rank-box"), h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Today's ranking"), h("div.legs", rk.slice(0, 10).map(x => h("div.leg", h("div.t", h("b", `${x.place}. ${x.username}`), h("span", m(x.altitude))))))); } catch { /* none yet */ } }
   }
   // Admins: every scheduled expedition, past, today and upcoming, playable as an unranked run.
   async function adminList(box, dlg) {

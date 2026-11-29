@@ -32,6 +32,7 @@
   const DAYS_PATH = window.ASCENT_DAYS_PATH || "ascent-days/";
   const TEST = PARAMS.has("test");
   const LAUNCH = (PARAMS.get("launch") || window.ASCENT_LAUNCH || "2026-12-01").split("-").map(Number);
+  const CLASSIC_URL = window.ASCENT_CLASSIC_URL || "index.html";
   const MIN_STATS = 20;          // community figures need at least this many finished expeditions
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches || PARAMS.has("still");
 
@@ -91,10 +92,16 @@
   let scene = null;
   function makeScene() {
     const c = $("#scene");
-    if (window.AscentScene) { try { scene = window.AscentScene.create(c, { reducedMotion: reduce, low: PARAMS.has("low") }); addEventListener("resize", () => scene && scene.resize()); return; } catch (e) { console.error(e); } }
+    if (window.AscentScene) { try { scene = window.AscentScene.create(c, { reducedMotion: reduce, low: PARAMS.has("low") }); addEventListener("resize", () => { if (scene) { scene.resize(); fitScene(); } }); hurryHooks(); return; } catch (e) { console.error(e); } }
     // Without the mountain (a failed load): a plain sky, and the game works the same.
     c.hidden = true; document.body.prepend(h("div.sky-fallback"));
     scene = { setAltitude() {}, async climb() {}, async summit() {}, zoneAt: () => ({ name: "" }), resize() {} };
+  }
+  // Tapping the mountain (or pressing Escape) while it climbs speeds the animation up (scene.hurry, when offered).
+  function hurryHooks() {
+    const go = () => { if (busy && scene && scene.hurry) scene.hurry(); };
+    $("#scene").addEventListener("pointerdown", go);
+    addEventListener("keydown", e => { if (e.key === "Escape" || e.key === " ") go(); });
   }
   const gauge = alt => { const g = $("#gauge"); g.querySelector("i").style.height = `${alt / 60}%`; const b = g.querySelector("b"); b.style.bottom = `${alt / 60}%`; b.textContent = m(alt); };
 
@@ -126,12 +133,14 @@
 
   // ---------- Rendering ----------
   const card = () => $("#card");
-  function setMeta() { $("#meta").textContent = mode === "practice" ? `Practice · #${day}` : `Ascent #${String(day).padStart(3, "0")}`; }
+  function setMeta() { $("#meta").textContent = mode === "practice" ? `Practice #${day}` : `#${String(day).padStart(3, "0")}`; fitScene(); }
+  // Frame the climber in the part of the screen the card doesn't cover (scene.setInset, when the scene offers it).
+  function fitScene() { if (!scene || !scene.setInset) return; requestAnimationFrame(() => { const c = $("#card"), t = $(".top"); if (!c) return; const r = c.getBoundingClientRect(), wide = innerWidth >= 900; scene.setInset({ top: t ? t.getBoundingClientRect().bottom : 0, bottom: wide ? 0 : Math.max(0, innerHeight - r.top) }); }); }
   function render(err) {
     setMeta(); const c = card(); c.textContent = "";
     if (phase === "loading") { c.append(h("p.eyebrow", "Ascent"), h("p", "Packing the rope…")); return; }
     if (phase === "error") { c.append(h("p.eyebrow", "Ascent"), h("h1", "Can't reach the mountain"), h("p.rule", "Check your connection, then try again."), h("button.btn", { type: "button", onclick: load }, "Try again")); return; }
-    if (phase === "nopuzzle") { c.append(h("p.eyebrow", "Ascent"), h("h1", "No expedition today yet"), h("p.rule", day < 1 ? "Ascent opens soon. In the meantime, try a practice climb or Deeple Classic." : "Today's expedition isn't ready. Try a practice climb, or come back a little later."), h("div.row", h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice"), h("a.btn.ghost", { href: "index.html" }, "Deeple Classic"))); return; }
+    if (phase === "nopuzzle") { c.append(h("p.eyebrow", "Ascent"), h("h1", "No expedition today yet"), h("p.rule", day < 1 ? "Ascent opens soon. In the meantime, try a practice climb or Deeple Classic." : "Today's expedition isn't ready. Try a practice climb, or come back a little later."), h("div.row", h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic"))); return; }
     if (phase === "intro") return renderIntro(c);
     if (phase === "play") return renderPlay(c);
     if (phase === "result") return renderResultShell(c);
@@ -164,7 +173,7 @@
       h("p.lede", "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
       h("div.today", h("p.eyebrow", "Today's category"), h("b", puzzle.category), puzzle.category_rule ? h("p.fine", puzzle.category_rule) : null),
       h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); startPlay(); } }, started ? `Continue the climb · ${3 - picks.length} pick${3 - picks.length === 1 ? "" : "s"} left` : "Start climbing"),
-      h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), h("span", { style: "color:var(--faint)" }, "·"), h("button.link", { type: "button", onclick: openPractice }, "Practice"), h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: "index.html" }, "Deeple Classic")),
+      h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), h("span", { style: "color:var(--faint)" }, "·"), h("button.link", { type: "button", onclick: openPractice }, "Practice"), h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", "One ranked expedition a day. No timer: take as long as you like.") : h("p.fine", "Practice climbs don't count towards rankings or streaks."));
   }
   function startPlay() {
@@ -228,6 +237,7 @@
     const after = altitude(), newHolds = R.bits(r.fresh);
     // The climb: an axe swing per new hold, each landing with its hold lighting up; then up the face.
     render();
+    { const i2 = $("#answer"), g2 = $("#go"); if (i2) { i2.disabled = true; i2.placeholder = "Climbing…"; } if (g2) g2.disabled = true; }
     const freshBits = []; for (let i = 0; i < 6; i++) if (r.fresh >> i & 1) freshBits.push(i);
     // Holds being secured now show as open until their strike lands.
     for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li) { li.classList.remove("got"); li.querySelector(".mk").textContent = ""; } }
@@ -238,6 +248,7 @@
       if (li) { li.classList.add("got", "flash"); li.querySelector(".mk").textContent = String(slot); }
       S.play("hold", { step: k });
     } }).catch(() => {});
+    fitScene();
     for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li && !li.classList.contains("got")) { li.classList.add("got"); li.querySelector(".mk").textContent = String(slot); } }
     gauge(after); S.ambience && S.ambience(after);
     busy = false;
@@ -247,7 +258,7 @@
       if (mode === "daily") track("finish", { holds: R.bits(held()), picks: picks.length });
       setTimeout(() => { phase = "result"; render(); showResult(); }, after === 6000 ? 300 : 900);
     } else {
-      const i = $("#answer"); if (i) { i.disabled = false; i.value = ""; i.focus({ preventScroll: true }); }
+      const i = $("#answer"); if (i) { i.disabled = false; i.value = ""; i.placeholder = `Name ${/^[aeiou]/i.test(puzzle.category) ? "an" : "a"} ${singular(puzzle.category)}…`; i.focus({ preventScroll: true }); }
       const g = $("#go"); if (g) g.disabled = false;
     }
   }
@@ -282,7 +293,7 @@
     const missed = puzzle.conditions.filter((_, i) => !(held() >> i & 1));
     if (missed.length) c.append(h("h3", "Missed"), h("ul.missed-list", missed.map(x => h("li", x.text))));
     const near = h("div"), dist = h("div"), sols = h("div"), friends = h("div"), share = h("div");
-    c.append(near, dist, sols, friends, share, h("div.row", { style: "margin-top:14px" }, h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs"), h("a.btn.ghost", { href: "index.html" }, "Deeple Classic")),
+    c.append(near, dist, sols, friends, share, h("div.row", { style: "margin-top:14px" }, h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", nextIn()) : null);
     // Community (real finished expeditions only).
     let st = null;
@@ -454,7 +465,7 @@
       h("div.legs", { style: "margin-top:12px" }, list.slice(0, 7).map(x => h("div.leg", h("div.t", h("b", `#${x.day}${x.category ? " · " + x.category : ""}`), h("span", x.holds === 6 ? "Summit" : m(x.holds * 1000)))))),
       h("div", { id: "rank-box" }),
       h("div.row", { style: "margin-top:14px" },
-        A && A.signedIn ? h("span.fine", `Signed in as ${A.profile.username}`) : h("a.btn.ghost", { href: "index.html#account" }, "Sign in to keep your stats"),
+        OFFLINE ? null : A && A.signedIn ? h("span.fine", `Signed in as ${A.profile.username}`) : h("a.btn.ghost", { href: CLASSIC_URL + "#account" }, "Sign in to keep your stats"),
         h("button.btn.ghost", { type: "button", onclick: () => dlg.close() }, "Close")),
       h("p.fine", "Ascent's statistics and rankings are separate from Deeple Classic's."));
     dlg.showModal();

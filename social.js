@@ -442,7 +442,14 @@
   }
 
   window.Hub = {
-    open: (view, a, b) => go(view || "log", a, b), leave, start: show, endOfDay,
+    open: (view, a, b) => go(view || "log", a, b), leave, endOfDay,
+    // First load: an old race address (restored tabs, a reopened window) doesn't put the player back into a race. They
+    // land on the home screen, with an offer to rejoin if that race is still going.
+    start() {
+      const r = parse();
+      if (r && r.view === "race" && window.Race && window.Race.arrival && !window.Race.arrival(r.a)) { history.replaceState(null, "", location.pathname + location.search); show(); window.Race.offerHome(); return; }
+      show(); if ((!r || r.view !== "race") && window.Race && window.Race.offerHome) window.Race.offerHome();
+    },
     back() { if (lastPage) location.hash = lastPage; else leave(); },      // from a dive, to the page it was opened from
     changed() { const btn = $("#acct-btn"); if (btn) { const st = A ? A.state : "off"; btn.classList.toggle("alert", st === "in" && +A.profile.requests > 0); btn.title = st === "in" ? A.profile.username : "Dive log"; } if (G() && G().screen === "hub") render(); },
     icon: ICON.person,

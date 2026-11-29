@@ -315,13 +315,34 @@
     if (!A || !A.signedIn) return showHome();
     await loadPool().catch(() => null);
     if (race && (!code || code === race.code)) { try { race = await call("race_state", { p_race: race.id }); return enter(); } catch { race = null; } }
-    // After a reload or a lost connection: back into the race this device was last in, if it is still going.
-    const saved = !code && remembered();
-    if (code || saved) { try { race = await call("race_join", { p_code: code || saved }); if (saved && race.status === "finished") { race = null; remember(""); return showHome(); } return enter(); } catch (e) { remember(""); return showHome(saved ? "" : e.message); } }
-    showHome();
+    // Back into a race only when this is clearly the same visit: a refresh of the page within a short time of being
+    // active in it. Anything else (a new window, the browser restoring old tabs, coming back later, an old #race/CODE
+    // address) lands on the race home with an explicit "Rejoin" offer while that race is still going. An invite link
+    // to a different race joins it as before.
+    const saved = remembered();
+    const sameVisit = saved && saved.code && Date.now() - saved.at < REJOIN_MS && navType() === "reload";
+    if (code && saved && code === saved.code && !sameVisit && chosen !== code) { history.replaceState(null, "", location.pathname + location.search + "#race"); return showHome("", saved.code); }
+    if (code || sameVisit) { const c = code || saved.code; try { race = await call("race_join", { p_code: c }); if (!code && race.status === "finished") { race = null; remember(""); return showHome(); } return enter(); } catch (e) { remember(""); return showHome(code && code !== (saved && saved.code) ? e.message : ""); } }
+    showHome("", saved && saved.code);
   }
-  const remember = code => { try { if (code) localStorage.setItem("iceberg:race", code); else localStorage.removeItem("iceberg:race"); } catch { /* fine */ } };
-  const remembered = () => { try { return localStorage.getItem("iceberg:race") || ""; } catch { return ""; } };
+  // The race this device was last in, with when it was last seen active (refreshed every poll while in the race).
+  const REJOIN_MS = 90 * 1000;
+  let chosen = "";   // a race the player chose to rejoin (the Rejoin button), which opens even after a break
+  const navType = () => { try { const e = performance.getEntriesByType("navigation")[0]; return e ? e.type : ""; } catch { return ""; } };
+  const remember = code => { try { if (code) localStorage.setItem("iceberg:race", JSON.stringify({ code, at: Date.now() })); else localStorage.removeItem("iceberg:race"); } catch { /* fine */ } };
+  const remembered = () => { try { const v = localStorage.getItem("iceberg:race"); if (!v) return null; if (v[0] !== "{") return { code: v, at: 0 }; return JSON.parse(v); } catch { return null; } };
+  // An explicit offer to go back into the race this device was in, if the server says it is still going.
+  async function rejoinOffer(code) {
+    const box = $("#r-rejoin"); if (!box || !code) return;
+    try {
+      const r = await call("race_peek", { p_code: code }).catch(() => null);
+      if (!r || r.status === "finished" || r.status === "closed" || !document.contains(box)) { if (!r || r.status === "finished" || r.status === "closed") remember(""); return; }
+      box.textContent = ""; box.hidden = false;
+      box.append(h("span", `You were in race ${code}${r.status === "lobby" ? " (still in the lobby)" : " (still going)"}.`),
+        h("button.btn", { type: "button", onclick: () => { chosen = code; location.hash = "#race/" + code; } }, "Rejoin"),
+        h("button.link", { type: "button", onclick: async () => { box.hidden = true; remember(""); try { await A.rpc("race_leave_code", { p_code: code }); } catch { /* fine */ } } }, "Leave it"));
+    } catch { /* no offer */ }
+  }
   // Signing in (or the account finishing loading) while on the race screen: show what this player can now do.
   if (A) A.onChange(() => { const g = G(); if (g && g.screen === "race" && view === "home" && !busyOpen) open(); });
   let busyOpen = false;
@@ -330,7 +351,7 @@
   function schedule(ms) { clearTimeout(poll); poll = setTimeout(tick, ms); }
   async function tick() {
     if (!race || G().screen !== "race") return;
-    try { race = await call("race_state", { p_race: race.id }); update(); }
+    try { race = await call("race_state", { p_race: race.id }); remember(race.code); update(); }
     catch (e) { if (/not_in_race|race_not_found/.test(e.code || e.message)) { race = null; return showHome(); } }
     schedule(race && (race.status === "question" || race.status === "between") ? 900 : race && race.status === "lobby" ? 1500 : 4000);
   }
@@ -364,7 +385,7 @@
     };
     if (!reduce) { setTimeout(dive, 500); fleetTimer = setInterval(dive, 2300); }
   }
-  async function showHome(error) {
+  async function showHome(error, rejoin) {
     view = "home"; stopPolling(); race = null; lastStatus = ""; live(false); { const meta = $("#top-meta"); if (meta) meta.textContent = ""; }
     fleet(true);
     const box = dock(); box.textContent = ""; box.className = "rdock home landing";
@@ -381,6 +402,7 @@
         h("p.fine.center", "Races are for players with an account, so everyone you race is a real person.")));
       return;
     }
+    if (rejoin) { add(box, h("div.r-rejoin#r-rejoin", { hidden: true, role: "status" })); rejoinOffer(rejoin); }
     const waiting = h("span.r-wait", "\u00a0");
     const code = h("input", { type: "text", maxLength: 6, placeholder: "CODE", autocapitalize: "characters", autocomplete: "off", spellcheck: false, "aria-label": "Race code", enterkeyhint: "go" });
     const err = h("p.msg.bad", { role: "status" }, error || "");
@@ -774,5 +796,18 @@
     const g = G(); g.show("race"); mount(); view = "preview"; fleet(false); dock().textContent = ""; syncSubs(list.map((d, i) => ({ username: i ? "Racer" + i : "You", seat: i, distance: d, me: !i, here: true })), true); S.camY = yOf(list[0]);
     if (o.squid && S.life) { const me = [...S.subs.values()].find(s => s.me); me.beneath = 1; setTimeout(() => S.life.encounter("colossal", { x: me.x, y: wildY(mOf(S.camY)) }), 50); }
   } : undefined;
-  window.Race = { open, close, preview, get state() { return race; }, get view() { return view; }, notes: () => [...S.subs.values()].map(s => s.note || ""), get scene() { return { subs: [...S.subs.values()].map(s => ({ name: s.name, dist: s.dist, y: s.y, me: s.me, beneath: !!s.beneath })), camY: S.camY, u: S.u, zone: ZONES[zoneAt(mOf(S.camY))].name, guests: S.life ? S.life.guests : [], flash: ($("#r-flash") || {}).textContent || "" }; }, ZONES, walls, yOf };
+  // On arrival: may this page go straight into a race? Only an invite link to a race this device wasn't already in, or a
+  // refresh moments after being active in it. Otherwise the player lands on the home screen with an offer to rejoin.
+  function arrival(code) {
+    const saved = remembered(), c = code ? code.toUpperCase() : "";
+    if (c && (!saved || c !== saved.code)) return true;
+    return !!(saved && Date.now() - saved.at < REJOIN_MS && navType() === "reload");
+  }
+  async function offerHome() {
+    const saved = remembered(); if (!saved || !A || !A.signedIn) return;
+    const home = document.querySelector('[data-screen="home"] .title-cta'); if (!home) return;
+    let box = $("#r-rejoin"); if (!box) { box = h("div.r-rejoin.on-home#r-rejoin", { hidden: true, role: "status" }); home.append(box); }
+    rejoinOffer(saved.code);
+  }
+  window.Race = { open, close, preview, arrival, offerHome, get state() { return race; }, get view() { return view; }, notes: () => [...S.subs.values()].map(s => s.note || ""), get scene() { return { subs: [...S.subs.values()].map(s => ({ name: s.name, dist: s.dist, y: s.y, me: s.me, beneath: !!s.beneath })), camY: S.camY, u: S.u, zone: ZONES[zoneAt(mOf(S.camY))].name, guests: S.life ? S.life.guests : [], flash: ($("#r-flash") || {}).textContent || "" }; }, ZONES, walls, yOf };
 })();

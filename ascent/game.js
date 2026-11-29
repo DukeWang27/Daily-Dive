@@ -479,7 +479,8 @@
     if (A && !OFFLINE) { await A.init(BACKEND).catch(() => {}); if (A.signedIn) rpc("ascent_claim", { p_player: playerId }).catch(() => {}); }
     track("open", {});
     if (PARAMS.get("practice")) return startPractice(+PARAMS.get("practice"));
-    load();
+    await load();
+    if (location.hash === "#stats") { history.replaceState(null, "", location.pathname + location.search); openMenu(); }
   }
   window.Ascent = { get state() { return { mode, day, phase, picks: picks.slice(), done, altitude: altitude(), held: held(), puzzle }; }, today: TODAY, playerId, shareText: () => shareText(null) };
   boot();

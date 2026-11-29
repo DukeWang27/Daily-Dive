@@ -92,10 +92,10 @@
   let scene = null;
   function makeScene() {
     const c = $("#scene");
-    if (window.AscentScene) { try { scene = window.AscentScene.create(c, { reducedMotion: reduce, low: PARAMS.has("low") }); addEventListener("resize", () => { if (scene) { scene.resize(); fitScene(); } }); hurryHooks(); return; } catch (e) { console.error(e); } }
+    if (window.AscentScene) { try { scene = window.AscentScene.create(c, { reducedMotion: reduce, low: PARAMS.has("low"), sound: window.AscentSound }); addEventListener("resize", () => { if (scene) { scene.resize(); fitScene(); } }); hurryHooks(); return; } catch (e) { console.error(e); } }
     // Without the mountain (a failed load): a plain sky, and the game works the same.
     c.hidden = true; document.body.prepend(h("div.sky-fallback"));
-    scene = { setAltitude() {}, async climb() {}, async summit() {}, zoneAt: () => ({ name: "" }), resize() {} };
+    scene = { fallback: true, setAltitude() {}, async climb(a, b, o) { for (let k = 0; k < ((o && o.holds) || 0); k++) o.onHold && o.onHold(k); }, async summit() {}, zoneAt: () => ({ name: "" }), resize() {} };
   }
   // Tapping the mountain (or pressing Escape) while it climbs speeds the animation up (scene.hurry, when offered).
   function hurryHooks() {
@@ -124,7 +124,8 @@
       picks = (pr.picks || []).map(p => ({ answer_id: p.answer_id, name: p.name, mask: p.mask, gain: p.gain }));
       done = !!pr.done || picks.length >= 3 || held() === 63;
       saveLocal();
-      scene.setAltitude(altitude(), { instant: true }); gauge(altitude());
+      if (scene.setRoute) scene.setRoute(Array.from({ length: R.bits(held()) }, (_, i) => i * 1000));
+      scene.setAltitude(altitude(), { instant: true, summit: done && altitude() === 6000 }); gauge(altitude());
       phase = done ? "result" : "intro"; render();
       if (done) showResult();
       else if (!store.get("tutorial-seen", false) && !TEST) openTutorial();
@@ -241,12 +242,13 @@
     const freshBits = []; for (let i = 0; i < 6; i++) if (r.fresh >> i & 1) freshBits.push(i);
     // Holds being secured now show as open until their strike lands.
     for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li) { li.classList.remove("got"); li.querySelector(".mk").textContent = ""; } }
-    S.play(newHolds ? "strike" : "repeat");
+    if (scene.fallback) S.play(newHolds ? "strike" : "repeat");
     floatGain(r.gain);
-    await scene.climb(before, after, { holds: newHolds, onHold: k => {
-      const i = freshBits[k]; const li = i != null && document.querySelector(`.hold[data-i="${i}"]`);
+    let struck = 0;   // the scene numbers holds across the whole climb; count this pick's own
+    await scene.climb(before, after, { holds: newHolds, onHold: () => {
+      const i = freshBits[struck++]; const li = i != null && document.querySelector(`.hold[data-i="${i}"]`);
       if (li) { li.classList.add("got", "flash"); li.querySelector(".mk").textContent = String(slot); }
-      S.play("hold", { step: k });
+      if (scene.fallback) S.play("hold", { step: struck - 1 });
     } }).catch(() => {});
     fitScene();
     for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li && !li.classList.contains("got")) { li.classList.add("got"); li.querySelector(".mk").textContent = String(slot); } }
@@ -254,7 +256,7 @@
     busy = false;
     hint(r.gain ? `${r.name}: +${m(r.gain)}${R.bits(r.mask & ~r.fresh) ? ` (and ${R.bits(r.mask & ~r.fresh)} already secured)` : ""}.` : `${r.name} met nothing new: +0 m.`, r.gain ? "good" : "warn");
     if (done) {
-      if (after === 6000) { S.play("summit"); await scene.summit().catch(() => {}); }
+      if (after === 6000) { if (scene.fallback) S.play("summit"); await scene.summit().catch(() => {}); }
       if (mode === "daily") track("finish", { holds: R.bits(held()), picks: picks.length });
       setTimeout(() => { phase = "result"; render(); showResult(); }, after === 6000 ? 300 : 900);
     } else {
@@ -408,7 +410,7 @@
     try {
       const d = await api.practice(n); if (!d) throw new Error("none");
       mode = "practice"; day = n; practiceData = d; puzzle = d.puzzle; matcher = Match.create(puzzle.names); picks = []; done = false;
-      scene.setAltitude(0, { instant: true }); gauge(0); track("practice", { day: n });
+      if (scene.setRoute) scene.setRoute([]); scene.setAltitude(0, { instant: true, summit: false }); gauge(0); track("practice", { day: n });
       phase = "intro"; render();
     } catch { toast("That practice climb isn't available."); }
   }

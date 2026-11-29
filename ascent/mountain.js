@@ -272,6 +272,8 @@
       if (Math.abs(x - routeX(m)) < 24 || x < L + 2 || x > R - 2) continue;
       pine(g, x, Math.round(y), 5 + Math.round(r() * 6 * (1 - m / 900)), PINE);
     }
+    // A few trees right by the foot of the route, so even the narrowest view has the forest in it.
+    for (const [dx, m, h] of [[-46, 60, 12], [-38, 20, 9], [44, 40, 13], [53, 90, 10], [-55, 120, 8], [36, 150, 7]]) pine(g, Math.round(CX + dx), Math.round(yOf(m)) + 4, h, PINE);
     // Footprints from the tents to the start of the route.
     for (let k = 0; k < 26; k++) { const x = CX - 40 + k * 3 + (k % 2), y = GY + 10 - Math.round(Math.sin(k * 0.25) * 3) - (k > 14 ? (k - 14) : 0); px(g, x, y, "#9db0d1"); }
     // Tents, gear and the stove.
@@ -427,7 +429,7 @@
   const GOATS = [{ m: 1330, dx: -34, dir: 1, ph: 0.3 }, { m: 1880, dx: 30, dir: -1, ph: 2.1 }, { m: 2290, dx: -40, dir: 1, ph: 4.4, lie: true }];
   const CAMP = { m: 3330, dx: -36 };
   const CAIRN = { m: 5790, dx: 14 };
-  const FLAGS_BASE = { x0: CX - 96, x1: CX - 52 };
+  const FLAGS_BASE = { x0: CX - 58, x1: CX - 18 };
 
   // ---------- The neighbouring mountains (mid-ground) ----------
   // Peaks either side of the buttress (x in mid-ground pixels from its centre, altitude, slope in metres per pixel).
@@ -444,7 +446,7 @@
       const top = ridge[mx + 2], slope = ridge[mx + 4] - ridge[mx], yTop = Math.round(myOf(top));
       for (let y = Math.max(0, yTop); y < MH; y++) {
         const m = (MY0 - y) / (PXM * MP), depth = top - m;
-        const n = fbm(mx * 0.06, y * 0.05, 63, 3), streak = fbm(mx * 0.11, y * 0.045, 64, 3), n2 = vnoise(mx * 0.3, y * 0.2, 65);
+        const n = fbm(mx * 0.06, y * 0.05, 63, 2), streak = fbm(mx * 0.11, y * 0.045, 64, 2), n2 = vnoise(mx * 0.3, y * 0.2, 65);
         // Which way this bit of slope faces: down to the right faces the sun. Couloirs (streaks) break it up.
         const lit = slope < -4 ? 1 : slope > 4 ? 0 : 0.5, face = clamp(lit + (streak - 0.5) * 0.8);
         const tree = 650 + (n - 0.5) * 500, snowL = 1300 + (n - 0.5) * 700;
@@ -567,12 +569,19 @@
     cv.style.display = "block"; cv.style.width = "100%"; cv.style.height = "100%";
     // Painted once.
     const t0p = performance.now();
-    const face = paintFace(), mid = paintMid();
-    const far = paintRange(5, 120, 70, ["#6f82b4", "#8b9cc6", "#b4c2de", "#dbe4f2", "#c7d6ec"], 9, 0.55);
-    const peaks = paintRange(8, 128, 112, ["#4f5d92", "#7d87b6", "#a3a9cc", "#f6e6d6", "#c9bfd6"], 6, 0.9);
-    const sea = paintCloudSea();
-    const banks = [paintBank(3, 110, 36, false), paintBank(4, 150, 44, false), paintBank(6, 90, 30, true)];
-    const paintMs = performance.now() - t0p;
+    // The face is needed for the first frame; the layers behind it are painted in separate short tasks just after,
+    // so creating the scene never blocks the page for long. Until each is ready the sky shows through.
+    const face = paintFace();
+    let paintMs = performance.now() - t0p, mid = null, far = null, peaks = null, sea = null, banks = null;
+    const jobs = [
+      () => { mid = paintMid(); },
+      () => { far = paintRange(5, 120, 70, ["#6f82b4", "#8b9cc6", "#b4c2de", "#dbe4f2", "#c7d6ec"], 9, 0.55); },
+      () => { peaks = paintRange(8, 128, 112, ["#4f5d92", "#7d87b6", "#a3a9cc", "#f6e6d6", "#c9bfd6"], 6, 0.9); },
+      () => { sea = paintCloudSea(); },
+      () => { banks = [paintBank(3, 110, 36, false), paintBank(4, 150, 44, false), paintBank(6, 90, 30, true)]; },
+    ];
+    const nextJob = () => { if (destroyed || !jobs.length) return; const t = performance.now(); jobs.shift()(); paintMs += performance.now() - t; wake(); setTimeout(nextJob, 16); };
+    setTimeout(nextJob, 30);
     const view = canvas(8, 8), g = view.getContext("2d");
     const snap = canvas(8, 8), sg = snap.getContext("2d");
 
@@ -903,21 +912,21 @@
       const tile = (img, x, y) => { const w = img.width; let xx = ((x % w) + w) % w - w; for (; xx < vw; xx += w) g.drawImage(img, Math.round(xx), Math.round(y)); };
       // Below each strip its own haze carries on down, so no bare sky shows beneath the ranges.
       const farY = Math.round(cy + (ca - 2600) * 0.011 - FH + 72), peakY = Math.round(cy + (ca - 3300) * 0.028 - FH + 122);
-      tile(far, -(cam.x - CX) * 0.08 - 300, farY); g.fillStyle = "#c3d0e8"; g.fillRect(0, farY + FH - 1, vw, vh);
-      tile(peaks, -(cam.x - CX) * 0.15 - 520, peakY); g.fillStyle = "#c6bdd5"; g.fillRect(0, peakY + FH - 1, vw, vh);
+      if (far) { tile(far, -(cam.x - CX) * 0.08 - 300, farY); g.fillStyle = "#c3d0e8"; g.fillRect(0, farY + FH - 1, vw, vh); }
+      if (peaks) { tile(peaks, -(cam.x - CX) * 0.15 - 520, peakY); g.fillStyle = "#c6bdd5"; g.fillRect(0, peakY + FH - 1, vw, vh); }
       // ----- The sea of cloud: it rises into view on the upper mountain and lies far below at the top -----
       const seaK = smooth(4200, 4900, ca);
-      if (seaK > 0.01) {
-        const syy = Math.round(cy + (ca - 5150) * 0.05 + 34), drift = reduce ? 0 : t * 1.6;
-        g.globalAlpha = seaK; tile(sea, -(cam.x - CX) * 0.3 - drift, syy); g.fillStyle = "#857fae"; g.fillRect(0, syy + CH - 1, vw, vh); g.globalAlpha = 1;
+      if (seaK > 0.01 && sea) {
+        // It rises into view from below rather than fading in, so the billows never show through each other.
+        const syy = Math.round(cy + (ca - 5150) * 0.05 + 34 + (1 - seaK) * vh * 0.6), drift = reduce ? 0 : t * 1.6;
+        tile(sea, -(cam.x - CX) * 0.3 - drift, syy); g.fillStyle = "#857fae"; g.fillRect(0, syy + CH - 1, vw, vh);
       }
 
       // ----- The neighbouring mountains -----
       const mxo = Math.round(vw / 2 - MCX - (cam.x - CX) * MP), myo = Math.round(cy - (MY0 - (Y0 - cam.y) * MP * 0 - ((Y0 - cam.y)) * MP) - 0) ;
       // Mid canvas row for altitude a is myOf(a); the camera's centre altitude ca sits at the view's centre.
       const midTop = Math.round(cy - myOf(ca));
-      g.drawImage(mid, mxo, midTop);
-      if (midTop + MH < vh) { g.fillStyle = "#3c5868"; g.fillRect(0, midTop + MH, vw, vh); }
+      if (mid) { g.drawImage(mid, mxo, midTop); if (midTop + MH < vh) { g.fillStyle = "#c5d3e6"; g.fillRect(0, midTop + MH, vw, vh); } }
       // ----- The face -----
       g.drawImage(face, ox, oy);
       // Beyond the world's edges: the valley floor carries on.
@@ -1006,7 +1015,7 @@
         }
       }
       const mist = smooth(4100, 4600, ca) * (1 - smooth(4900, 5400, ca));
-      if (mist > 0.02 && !low) {
+      if (mist > 0.02 && !low && banks) {
         const b = banks[1], bx = ((t * 9) % (vw + b.width * 2)) - b.width;
         g.globalAlpha = 0.5 * mist; g.drawImage(b, Math.round(reduce ? vw * 0.1 : bx), Math.round(cy + 30)); g.globalAlpha = 0.4 * mist; g.drawImage(banks[0], Math.round(reduce ? vw * 0.6 : vw - bx * 0.7), Math.round(cy - 80)); g.globalAlpha = 1;
       }
@@ -1216,23 +1225,32 @@
     for (let k = 0; k < 6; k++) { const px0 = r() * aw, ph = ah * (0.25 + r() * 0.2), pw = ah * (0.3 + r() * 0.2); poly(g, [[px0 - pw, ah * 0.75], [px0, ah * 0.75 - ph], [px0 + pw, ah * 0.75]], "#8d98c4"); poly(g, [[px0, ah * 0.75 - ph], [px0 + pw * 0.35, ah * 0.75 - ph * 0.65], [px0 + pw * 0.1, ah * 0.75 - ph * 0.6]], "#f3e6dc"); }
     // Clouds lying in the valleys.
     g.fillStyle = "#e9dcd6"; for (let x = 0; x < aw; x++) { const yy = Math.round(ah * 0.72 + Math.sin(x * 0.2) * 1.5 + Math.sin(x * 0.07) * 2); g.fillRect(x, yy, 1, ah); }
-    // The mountain: lit right flank, shadowed left, snow and the route's gully.
-    const hwC = m => table(HW, m) * (ah / 240) * 1.1;
-    for (let y = Math.ceil(top - 3); y < ah; y++) {
-      const m = (base - y) / (base - top) * MAX_M, hw = m > MAX_M ? Math.max(0, 3 - (m - MAX_M) / 60) : hwC(Math.max(0, m)) * (1 + (m < 0 ? -m / 800 : 0));
-      if (hw <= 0) continue;
-      const L = Math.round(cx - hw * 1.05 + (vnoise(y * 0.2, 1, 7) - 0.5) * 3), R = Math.round(cx + hw + (vnoise(y * 0.2, 4, 7) - 0.5) * 3);
+    // The mountain: a peak with a ridge down its middle, the sunlit face to the right and the violet shadow side to
+    // the left, snow lying on its ledges and a snowcap at the top.
+    const peakY = top - 2, footY = base + 4, halfW = (footY - peakY) * 0.5;
+    const ridgeX = y => cx + Math.sin((y - peakY) * 0.09) * 2 + (y - peakY) * 0.08;
+    for (let y = Math.ceil(peakY); y < ah; y++) {
+      const k = (y - peakY) / (footY - peakY), hw = halfW * Math.pow(Math.max(0, k), 0.92) * (1 + (k > 1 ? (k - 1) * 3 : 0));
+      if (hw <= 0.4) continue;
+      const L = Math.round(cx - hw * 1.05 + (vnoise(y * 0.25, 1, 7) - 0.5) * 3 * k), R = Math.round(cx + hw + (vnoise(y * 0.25, 4, 7) - 0.5) * 3 * k), rx = ridgeX(y);
+      const m = (base - y) / (base - top) * MAX_M;
       for (let x = L; x <= R; x++) {
-        const u = (x - L) / Math.max(1, R - L), n = fbm(x * 0.12, y * 0.2, 9, 2);
-        const snowy = n + table(SNOW_COVER, m) * 0.6 > 0.85 || m < 300;
-        const v = 0.15 + 0.7 * u + (n - 0.5) * 0.4;
-        let col = shade(snowy ? P.snow : P.rockCool, clamp(v), x, y);
-        col = mixc(col, WARM, smooth(3000, 6200, m) * 0.3 * u); col = mixc(col, VIOLET, smooth(3000, 6200, m) * 0.2 * (1 - u));
+        const lit = x > rx, u = lit ? (x - rx) / Math.max(1, R - rx) : (x - L) / Math.max(1, rx - L);
+        const ledge = fbm(x * 0.09, y * 0.45, 9, 3) + (k < 0.14 ? 0.5 : 0) + (k > 0.92 ? 0.6 : 0) + table(SNOW_COVER, m) * 0.35;
+        const snowy = ledge > 0.84;
+        let v = lit ? 0.42 + 0.3 * (1 - u) : 0.1 + 0.18 * u;
+        v += (fbm(x * 0.2, y * 0.1, 10, 2) - 0.5) * 0.25;
+        if (Math.abs(x - rx) < 0.8) v = lit ? 1 : 0.9;                   // the ridge catches the light
+        let col = shade(snowy ? P.snow : lit ? P.rockWarm : P.rockCool, clamp(v + (snowy ? 0.2 : 0)), x, y);
+        const w = smooth(2000, 6200, m) * 0.6 + 0.2;
+        col = lit ? mixc(col, WARM, 0.3 * w) : mixc(col, VIOLET, 0.3 * w);
         g.fillStyle = css(col); g.fillRect(x, y, 1, 1);
       }
     }
+    // A little cloud lying round the mountain's feet.
+    g.fillStyle = "#efe2dc"; for (let x = 0; x < aw; x++) { const yy = Math.round(ah * 0.95 + Math.sin(x * 0.25) * 1.5 + Math.sin(x * 0.09) * 2); g.fillRect(x, yy, 1, ah); }
     // The route: the rope from the foot to where the climber reached, through a hold at the end of each pick.
-    const rxC = m => cx + (routeX(m) - CX) * (ah / 240) * 0.8;
+    const rxC = m => cx + (routeX(m) - CX) * (ah / 240) * 0.5 + (m / MAX_M) * 0 + Math.sin(m / 700) * 2;
     g.fillStyle = "#2aa594";
     for (let m = 0; m <= altitude; m += 20) g.fillRect(Math.round(rxC(m)), Math.round(yA(m)), 1, 1);
     let acc = 0;
@@ -1240,7 +1258,7 @@
       gn = +gn || 0; acc = Math.min(MAX_M, acc + gn);
       const X = Math.round(rxC(acc)) + (i % 2 ? 2 : -2), Y = Math.round(yA(acc));
       if (gn > 0) { rect(g, X - 1, Y - 1, 3, 3, "#ff8c26"); px(g, X, Y, "#fff3c4"); rect(g, X - 2, Y - 1, 1, 3, "#fff3c4"); }
-      else { px(g, X - 1, Y - 1, "#8d98ac"); px(g, X + 1, Y + 1, "#8d98ac"); px(g, X + 1, Y - 1, "#8d98ac"); px(g, X - 1, Y + 1, "#8d98ac"); px(g, X, Y, "#8d98ac"); }
+      else { const c = "#e3e8f0"; px(g, X - 1, Y - 1, c); px(g, X + 1, Y + 1, c); px(g, X + 1, Y - 1, c); px(g, X - 1, Y + 1, c); px(g, X, Y, c); }
     });
     // The climber: a tiny figure, yellow helmet, red jacket, navy pack; the flag on the top if they made it.
     const X = Math.round(rxC(altitude)), Y = Math.round(summit ? yA(MAX_M) - 1 : yA(altitude));

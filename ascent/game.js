@@ -45,7 +45,10 @@
   const LAUNCH = (PARAMS.get("launch") || window.ASCENT_LAUNCH || "2026-11-29").split("-").map(Number);
   const CLASSIC_URL = window.ASCENT_CLASSIC_URL || "index.html";
   const MIN_STATS = 20;          // community figures need at least this many finished expeditions
+  // Small effects (counters, signs) follow the device's reduced-motion setting. The climb itself always plays unless the
+  // player turns on "Reduce motion" in the menu: a device setting turned off long ago shouldn't silently remove the game.
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches || PARAMS.has("still");
+  const calmClimb = (() => { try { return localStorage.getItem("deeple:ascent:reduce-motion") === "1"; } catch { return false; } })() || PARAMS.has("still");
 
   const store = {
     get(k, d) { try { const v = localStorage.getItem("deeple:ascent:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -103,7 +106,7 @@
   let scene = null;
   function makeScene() {
     const c = $("#scene");
-    if (window.AscentScene) { try { scene = window.AscentScene.create(c, { reducedMotion: reduce, low: PARAMS.has("low"), sound: window.AscentSound }); addEventListener("resize", () => { if (scene) { scene.resize(); fitScene(); } }); hurryHooks(); return; } catch (e) { console.error(e); } }
+    if (window.AscentScene) { try { scene = window.AscentScene.create(c, { reducedMotion: calmClimb, low: PARAMS.has("low"), sound: window.AscentSound }); addEventListener("resize", () => { if (scene) { scene.resize(); fitScene(); } }); hurryHooks(); return; } catch (e) { console.error(e); } }
     // Without the mountain (a failed load): a plain sky, and the game works the same.
     c.hidden = true; document.body.prepend(h("div.sky-fallback"));
     scene = { fallback: true, setAltitude() {}, async climb(a, b, o) { for (let k = 0; k < ((o && o.holds) || 0); k++) o.onHold && o.onHold(k); }, async summit() {}, zoneAt: () => ({ name: "" }), resize() {} };
@@ -268,7 +271,7 @@
     card().classList.add("climbing"); fitScene();
     tierSign(tier, r.gain);
     let struck = 0;   // the scene numbers holds across the whole climb; count this pick's own
-    await scene.climb(before, after, { holds: newHolds, speed: reduce ? 1 : 0.5, onHold: () => {
+    await scene.climb(before, after, { holds: newHolds, speed: calmClimb ? 1 : 0.5, onHold: () => {
       const i = freshBits[struck++]; const li = i != null && document.querySelector(`.hold[data-i="${i}"]`);
       if (li) { li.style.setProperty("--tc", tier.color); li.classList.add("got", "flash"); li.querySelector(".mk").textContent = String(slot); }
       countUp(before + struck * R.PER_HOLD); gauge(Math.min(after, before + struck * R.PER_HOLD));
@@ -314,7 +317,7 @@
   // ---------- Results ----------
   function renderResultShell(c) { c.classList.remove("intro"); c.classList.add("results"); add(c, h("p", "…")); }
   async function showResult() {
-    document.querySelectorAll(".float-gain").forEach(n => n.remove());
+    document.querySelectorAll(".float-gain, .tier-pop").forEach(n => n.remove());
     const c = card(); c.textContent = ""; c.classList.add("results");
     const alt = altitude(), holds = R.bits(held()), summit = holds === 6;
     add(c, h("p.eyebrow", mode === "practice" ? `Practice · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${puzzle.category}`),
@@ -509,6 +512,9 @@
       h("div.row", { style: "margin-top:14px" },
         OFFLINE ? null : A && A.signedIn ? h("span.fine", `Signed in as ${A.profile.username}`) : h("a.btn.ghost", { href: CLASSIC_URL + "#account" }, "Sign in to keep your stats"),
         h("button.btn.ghost", { type: "button", onclick: () => dlg.close() }, "Close")),
+      h("label.row", { style: "margin-top:14px;gap:10px;font-size:14px" },
+        h("input", { type: "checkbox", checked: calmClimb, onchange: e => { try { localStorage.setItem("deeple:ascent:reduce-motion", e.target.checked ? "1" : "0"); } catch { /* fine */ } location.reload(); } }),
+        "Reduce motion (fade between heights instead of climbing)"),
       h("p.fine", "Ascent's statistics and rankings are separate from Deeple Classic's."));
     dlg.showModal();
     if (!OFFLINE) { try { const rk = await rpc("ascent_ranking", { p_day: TODAY, p_scope: "global" }); if (rk && rk.length) add($("#rank-box"), h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Today's ranking"), h("div.legs", rk.slice(0, 10).map(x => h("div.leg", h("div.t", h("b", `${x.place}. ${x.username}`), h("span", x.holds === 6 ? "Summit" : m(x.altitude))))))); } catch { /* none yet */ } }
@@ -535,6 +541,6 @@
     await load();
     if (location.hash === "#stats") { history.replaceState(null, "", location.pathname + location.search); openMenu(); }
   }
-  window.Ascent = { get state() { return { mode, day, phase, picks: picks.slice(), done, altitude: altitude(), held: held(), puzzle }; }, today: TODAY, playerId, shareText: () => shareText(null) };
+  window.Ascent = { get scene() { return scene; }, get state() { return { mode, day, phase, picks: picks.slice(), done, altitude: altitude(), held: held(), puzzle }; }, today: TODAY, playerId, shareText: () => shareText(null) };
   boot();
 })();

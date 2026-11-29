@@ -84,10 +84,11 @@ button { cursor: pointer; }
 
 /* Six conditions, listed like the destinations on a signpost, each with its painted blaze. */
 .holds { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; border-top: 1px solid var(--rule); }
-.hold { position: relative; display: grid; grid-template-columns: 30px 1fr; align-items: center; gap: 9px; min-height: 44px; padding: 7px 2px; border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 1.25; }
-.hold .mk { width: 30px; height: 20px; display: grid; place-items: center; font: 800 13px/1 var(--cond); color: var(--sign-ink);
-  background: linear-gradient(var(--paper) 0 33%, var(--blaze) 33% 67%, var(--paper) 67%); opacity: .32; border-radius: 1px; transition: opacity .3s, background .3s; }
-.hold.got .mk { opacity: 1; background: var(--tc, var(--sign)); }
+.hold { position: relative; display: grid; grid-template-columns: 24px 1fr; align-items: center; gap: 9px; min-height: 44px; padding: 7px 2px; border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 1.25; }
+.hold .mk { width: 24px; height: 24px; display: grid; place-items: center; font: 800 14px/1 var(--cond); color: var(--sign-ink);
+  border: 2px solid rgba(246, 243, 234, .35); border-radius: 4px; transition: background .3s, border-color .3s; }
+.hold.got .mk { background: var(--tc, var(--sign)); border-color: var(--tc, var(--sign)); }
+.hold.missed .mk { border-color: rgba(216, 52, 44, .7); background: linear-gradient(45deg, transparent 45%, rgba(216, 52, 44, .8) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, rgba(216, 52, 44, .8) 45% 55%, transparent 55%); }
 .hold.got > span:last-child { color: var(--paper); font-weight: 600; }
 .hold > span:last-child { color: #c9d3df; }
 .hold.flash .mk { animation: stamp .7s cubic-bezier(.2, 1.6, .4, 1); }
@@ -157,10 +158,10 @@ button { cursor: pointer; }
 .leg .alt { text-align: right; font: 800 17px/1 var(--cond); color: var(--tc, var(--paper)); font-variant-numeric: tabular-nums; }
 .leg .alt em { display: block; font-style: normal; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; margin-top: 3px; }
 .leg ul { grid-column: 2 / 4; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: #c9d3df; }
-.leg li::before { content: ""; display: inline-block; width: 10px; height: 7px; margin-right: 5px; vertical-align: 1px; background: var(--tc, var(--sign)); }
-.leg li.again { color: var(--stone); text-decoration: line-through; } .leg li.again::before { background: transparent; outline: 1px solid var(--stone); }
+.leg li::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; background: var(--tc, var(--sign)); }
+.leg li.again { color: var(--stone); text-decoration: line-through; } .leg li.again::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--stone); }
 .missed-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--stone); font-size: 13.5px; }
-.missed-list li::before { content: ""; display: inline-block; width: 10px; height: 7px; margin-right: 5px; vertical-align: 1px; background: linear-gradient(var(--paper) 0 33%, var(--blaze) 33% 67%, var(--paper) 67%); opacity: .5; }
+.missed-list li::before { content: "×"; display: inline-grid; place-items: center; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; box-shadow: inset 0 0 0 1.5px rgba(216, 52, 44, .8); color: #ff8a80; font: 800 11px/1 var(--ui); }
 .callout { padding: 10px 12px; border-radius: 4px; background: rgba(242, 194, 48, .1); border: 1px solid rgba(242, 194, 48, .4); font-size: 14px; }
 .callout b { color: var(--paper); }
 
@@ -190,8 +191,8 @@ dialog h2 { margin: 0 0 8px; font-size: 20px; }
 .tut-holds { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 5px; font-size: 14px; }
 .tut-holds li { padding: 6px 2px; border-bottom: 1px solid var(--rule); display: flex; gap: 8px; }
 .tut-holds li.on { color: var(--paper); font-weight: 600; }
-.tut-holds li i { font-style: normal; width: 22px; height: 14px; margin-top: 2px; flex: none; background: linear-gradient(var(--paper) 0 33%, var(--blaze) 33% 67%, var(--paper) 67%); opacity: .3; }
-.tut-holds li.on i { opacity: 1; background: var(--sign); }
+.tut-holds li i { font-style: normal; width: 16px; height: 16px; margin-top: 2px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 2px rgba(246, 243, 234, .35); }
+.tut-holds li.on i { background: var(--sign); box-shadow: none; }
 .steps { display: flex; gap: 6px; justify-content: center; margin: 10px 0 0; }
 .steps span { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .25); } .steps span.on { background: var(--ice); }
 

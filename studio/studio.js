@@ -88,6 +88,11 @@
     try { const g = await rpc("studio_ascent_get", { p_id: id, p_version: version || null }); openEditor(g.data, g, false); } catch (e) { alert(why(e)); }
   }
 
+  // Sources come either as a list of URLs or per fact ({ water: "Wikipedia: ..." }). Edited as text: "key: source | key: source" or URLs.
+  const srcText = s => !s ? "" : Array.isArray(s) ? s.join(" ") : Object.entries(s).map(([k, v]) => `${k}: ${v}`).join(" | ");
+  const srcParse = t => { t = t.trim(); if (!t) return undefined; if (/^[a-z0-9_]+: /i.test(t)) { const o = {}; for (const part of t.split(" | ")) { const m = part.match(/^([a-z0-9_]+):\s*(.*)$/i); if (m && m[2].trim()) o[m[1]] = m[2].trim(); } return o; } return t.split(/\s+/).filter(Boolean); };
+  const srcFor = (a, key) => !a.sources ? "" : Array.isArray(a.sources) ? a.sources[0] || "" : a.sources[key] || "";
+  const hasSrc = a => !!a.sources && (Array.isArray(a.sources) ? a.sources.length > 0 : Object.keys(a.sources).length > 0);
   // ---------- Ascent: the editor ----------
   function openEditor(puzzle, meta, isNew) {
     const p = JSON.parse(JSON.stringify(puzzle)); p.answers = p.answers || []; p.conditions = (p.conditions || []).slice(0, 6); while (p.conditions.length < 6) p.conditions.push({ type: "starts_with", letters: "a" });
@@ -119,7 +124,7 @@
         const al = h("input", { value: (a.aliases || []).join(", "), placeholder: "other names", "aria-label": "Other names", oninput: () => { a.aliases = al.value.split(",").map(x => x.trim()).filter(Boolean); touch(); } });
         const pop = h("select", { "aria-label": "Familiarity", onchange: () => { a.pop = +pop.value; touch(); } }, [[1, "familiar"], [2, "known"], [3, "obscure"]].map(([v, t]) => h("option", { value: v, selected: (a.pop || 2) === v }, t)));
         const facts = h("div.facts", keys.map(key => { const cb = h("input", { type: "checkbox", checked: !!(a.facts && a.facts[key]), onchange: () => { a.facts = a.facts || {}; if (cb.checked) a.facts[key] = true; else delete a.facts[key]; touch(); } }); return h("label", cb, condLabel(key)); }));
-        const src = h("input", { value: (a.sources || []).join(" "), placeholder: "source URL(s)", "aria-label": "Sources", oninput: () => { a.sources = src.value.split(/\s+/).filter(Boolean); state.dirty = true; } });
+        const src = h("input", { value: srcText(a.sources), placeholder: "source URL(s), or fact: source | fact: source", "aria-label": "Sources", oninput: () => { a.sources = srcParse(src.value); state.dirty = true; } });
         const meets = h("td.meets");
         return h("tr", h("td", name), h("td", al), h("td", pop), h("td", facts), h("td", src), meets, h("td", h("button.b.danger", { type: "button", title: "Remove", onclick: () => { p.answers.splice(k, 1); paintAnswers(); touch(); } }, "×")));
       });
@@ -155,7 +160,7 @@
       for (const x of r.issues.filter(x => !/no perfect solution/.test(x))) out.push(["bad", x]);
       for (const x of r.warnings) out.push(["warn", x]);
       const keys = new Set(); for (const a of p.answers) { const k = Match.norm(a.name); if (keys.has(k)) out.push(["bad", `"${a.name}" is listed twice`]); keys.add(k); }
-      const unsourced = p.answers.filter(a => Object.keys(a.facts || {}).length && !(a.sources || []).length).length;
+      const unsourced = p.answers.filter(a => Object.values(a.facts || {}).some(Boolean) && !hasSrc(a)).length;
       out.push(unsourced ? ["warn", `${unsourced} answer(s) have facts but no source`] : ["ok", "Every fact has a source"]);
       const mine = p.conditions.map(c => R.conditionText(c));
       for (const o of state.list) { if (o.id === p.id || !o.conditions) continue; const same = o.conditions.map(c => R.conditionText(c)).filter(t => mine.includes(t)).length; if (o.category === p.category && same >= 3) out.push(["warn", `Similar to ${o.id} (${o.category}, ${same} shared conditions)`]); }
@@ -170,7 +175,7 @@
       if (j.status === "unknown") return tOut.replaceChildren(h("p.warn", "Not in this puzzle's guide: the player would be told it isn't recognised, and no pick is used. Add it as an answer if it should count."));
       const a = p.answers[j.entry.answer_id - 1], m = R.mask(p, a, j.entry.name);
       tOut.replaceChildren(h("p", j.status === "suggest" ? "Suggested as " : "Recognised as ", h("b", j.entry.name), j.entry.name !== a.name ? ` (another name for ${a.name})` : "", ` · ${R.bits(m)} condition(s)`),
-        h("ul.checks", p.conditions.map((c, i) => h("li", { class: m >> i & 1 ? "ok" : "muted" }, `${m >> i & 1 ? "✓" : "✗"} ${R.conditionText(c)} — `, h("span.muted", c.type === "fact" ? (a.facts && a.facts[c.key] ? `fact "${c.key}" set${(a.sources || []).length ? "; source: " + a.sources[0] : ""}` : `fact "${c.key}" not set`) : `letters judged on “${j.entry.name}”: ${R.letters(j.entry.name)}`)))));
+        h("ul.checks", p.conditions.map((c, i) => h("li", { class: m >> i & 1 ? "ok" : "muted" }, `${m >> i & 1 ? "✓" : "✗"} ${R.conditionText(c)} — `, h("span.muted", c.type === "fact" ? (a.facts && a.facts[c.key] ? `fact "${c.key}" set${srcFor(a, c.key) ? "; source: " + srcFor(a, c.key) : ""}` : `fact "${c.key}" not set`) : `letters judged on “${j.entry.name}”: ${R.letters(j.entry.name)}`)))));
     };
     // Preview: three picks, the climb and the score.
     const picks = [0, 1, 2].map(i => h("input", { placeholder: `Pick ${i + 1}`, "aria-label": `Preview pick ${i + 1}` })), climbOut = h("div");
@@ -214,7 +219,7 @@
           h("div.panel", h("h2", "Save"), note, h("div.row", { style: "margin-top:8px" }, h("button.b.primary", { type: "button", onclick: save }, "Save new version"), state.version ? h("button.b", { type: "button", onclick: () => go("schedule") }, "Schedule…") : null), saveSt))));
     paintConds(); paintAnswers(); refresh();
   }
-  const clean = p => { const c = JSON.parse(JSON.stringify(p)); c.answers = c.answers.filter(a => a.name && a.name.trim()).map(a => { const o = { name: a.name.trim(), pop: a.pop || 2 }; if ((a.aliases || []).length) o.aliases = a.aliases; o.facts = a.facts || {}; if ((a.sources || []).length) o.sources = a.sources; return o; }); return c; };
+  const clean = p => { const c = JSON.parse(JSON.stringify(p)); c.answers = c.answers.filter(a => a.name && a.name.trim()).map(a => { const o = { name: a.name.trim(), pop: a.pop || 2 }; if ((a.aliases || []).length) o.aliases = a.aliases; o.facts = a.facts || {}; if (hasSrc(a)) o.sources = a.sources; return o; }); return c; };
 
   // ---------- Ascent: the schedule ----------
   async function viewSchedule() {

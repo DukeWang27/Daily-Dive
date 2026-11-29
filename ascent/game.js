@@ -321,7 +321,7 @@
     const c = card(); c.textContent = ""; c.classList.add("results");
     const alt = altitude(), holds = R.bits(held()), summit = holds === 6;
     add(c, h("p.eyebrow", mode === "practice" ? `Practice · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${puzzle.category}`),
-      h("div.summit-head", h("h2", fmt(alt), h("small", "m")), summit ? h("span.flag", picks.length < 3 ? "Summit · alpine style" : "Summit") : h("span.eyebrow", `${holds} of 6 holds`)),
+      h("div.summit-head", h("h2", fmt(alt), h("small", "m")), summit ? h("span.flag", picks.length < 3 ? "Summit · alpine style" : "Summit") : null),
       h("p.sub", summit ? `All six holds with ${picks.length} pick${picks.length === 1 ? "" : "s"}.` : `${holds} of 6 holds · ${picks.length} picks used · ${fmt(6000 - alt)} m short of the summit`));
     // Each pick: what it secured, what it repeated.
     const legs = h("div.legs"); let before = 0;

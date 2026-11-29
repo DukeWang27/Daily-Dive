@@ -1482,6 +1482,7 @@ async function boot() {
   for (const id of ["#race-btn", "#end-race"]) $(id).onclick = e => { e.preventDefault(); Sound.unlock(); location.hash = "#race"; };
   // The two modes.
   document.querySelectorAll("#modes .mode").forEach(b => b.onclick = () => {
+    if (b.dataset.link) return;          // a link to another Deeple game: let the browser follow it
     Sound.unlock();
     if (b.dataset.mode === "race") { if (screen !== "race") location.hash = "#race"; return; }
     if (screen === "race" || screen === "hub" || location.hash) { history.replaceState(null, "", location.pathname + location.search); if (window.Race) window.Race.close(); if (window.Viewer) window.Viewer.close(); }
@@ -1503,7 +1504,7 @@ async function boot() {
   $("#howto-btn").onclick = openHowTo;
 
   $("#home").onclick = renderHome;
-  $("#brand").onclick = () => { if (screen === "race") { if (window.Race) window.Race.close(); history.replaceState(null, "", location.pathname + location.search); renderHome(); return; } if (screen === "hub" || screen === "dive") { if (window.Hub) window.Hub.leave(); return; } if (screen === "end" || screen === "home") renderHome(); };
+  $("#brand").onclick = () => { if (screen === "race") { if (window.Race) window.Race.close(); history.replaceState(null, "", location.pathname + location.search); renderHome(); return; } if (screen === "hub" || screen === "dive") { if (window.Hub) window.Hub.leave(); return; } if (screen === "home") { location.href = /^(localhost|127\.)/.test(location.hostname) ? "home.html" : "/"; return; } if (screen === "end") renderHome(); };
   // The profile button opens your dive log; pressed again while you're on it, it takes you back. From any other page
   // (rankings, friends) it goes to the log rather than closing.
   $("#acct-btn").onclick = () => { if (!window.Hub) return; if (screen === "hub" && location.hash === "#log") window.Hub.leave(); else window.Hub.open("log"); };

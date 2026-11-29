@@ -855,6 +855,8 @@ html.in-play .acct-btn { display: none; }
   html:not(.no-modes) { --modes-h: 46px; }
   .modes { position: fixed; left: 0; right: 0; top: var(--top-h); transform: none; height: var(--modes-h); gap: 0; z-index: 4; background: rgba(4, 9, 23, .9); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
   .mode { flex: 1; justify-content: center; border-radius: 0; font-size: 14.5px; padding: 0 8px; }
+  .mode { min-width: 0; gap: 6px; }
+  @media (max-width: 420px) { .mode { font-size: 13.5px; padding: 0 4px; } .mode svg { display: none; } }
   .mode:hover { background: none; }
   .mode-ink { bottom: -1px; }
   main { padding-top: calc(8px + var(--modes-h)); }
@@ -1119,6 +1121,7 @@ html.in-play .top::before { content: ""; position: absolute; inset: 0 0 -26px; z
 <header class="top">
   <button class="brand" id="brand" type="button" aria-label="Deeple home" data-brand-label="{name} home"><span class="brand-mark" data-brand="mark" aria-hidden="true"></span><span data-brand="name">Deeple</span></button>
   <nav class="modes" id="modes" aria-label="Game modes">
+    <a class="mode" href="/ascent" data-link="ascent" style="text-decoration:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20 10 8l3 5 2-3 6 10z" fill="currentColor"/></svg>Ascent</a>
     <button type="button" class="mode" data-mode="daily" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 17 11H7z" fill="currentColor"/><path d="M5 13h14l-3.5 7h-7z" fill="currentColor" opacity=".55"/></svg><span>Icebreaker</span></button>
     <button type="button" class="mode" data-mode="race"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.5c0-2.5 2.6-4.5 7-4.5h3c3.3 0 6 2 6 4.5S17.3 18 14 18h-3c-4.4 0-7-2-7-4.5z" fill="currentColor"/><path d="M10 9V6h4v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M2 11v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="13.5" r="1.6" fill="#06112a"/></svg><span>Submarine Race</span></button>
     <i class="mode-ink" aria-hidden="true"></i>

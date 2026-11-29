@@ -508,7 +508,7 @@
       h("div.legs", { style: "margin-top:12px" }, list.slice(0, 7).map(x => h("div.leg", h("div.t", h("b", `#${x.day}${x.category ? " · " + x.category : ""}`), h("span", x.holds === 6 ? "Summit" : m(x.holds * 1000)))))),
       h("div", { id: "rank-box" }),
       h("div.row", { style: "margin-top:14px" },
-        OFFLINE ? null : A && A.signedIn ? h("span.fine", `Signed in as ${A.profile.username}`) : h("a.btn.ghost", { href: CLASSIC_URL + "#account" }, "Sign in to keep your stats"),
+        OFFLINE ? null : A && A.signedIn ? h("span.fine", `Signed in as ${A.profile.username}`) : h("button.btn.ghost", { type: "button", onclick: () => { dlg.close(); window.DeepleAccount && DeepleAccount.open(); } }, "Sign in to keep your stats"),
         h("button.btn.ghost", { type: "button", onclick: () => dlg.close() }, "Close")),
       h("label.row", { style: "margin-top:14px;gap:10px;font-size:14px" },
         h("input", { type: "checkbox", checked: calmClimb, onchange: e => { try { localStorage.setItem("deeple:ascent:reduce-motion", e.target.checked ? "1" : "0"); } catch { /* fine */ } location.reload(); } }),
@@ -533,7 +533,16 @@
     $("#help").onclick = openTutorial; $("#menu").onclick = openMenu;
     $("#mute").onclick = () => { S.unlock(); S.setMuted(!S.muted); paintMute(); }; paintMute();
     document.addEventListener("pointerdown", () => S.unlock(), { once: true });
-    if (A && !OFFLINE) { await A.init(BACKEND).catch(() => {}); if (A.signedIn) rpc("ascent_claim", { p_player: playerId }).catch(() => {}); }
+    if (A && !OFFLINE) {
+      window.DEEPLE_BACKEND = BACKEND;
+      await A.init(BACKEND).catch(() => {}); if (A.signedIn) rpc("ascent_claim", { p_player: playerId }).catch(() => {});
+      if (window.DeepleAccount) {
+        DeepleAccount.button($("#acct")); DeepleAccount.ready();
+        // Signing in during a visit: move this device's expedition to the account, then show the account's day.
+        let was = A.signedIn;
+        DeepleAccount.onChange(async () => { if (A.signedIn !== was) { was = A.signedIn; if (A.signedIn) await rpc("ascent_claim", { p_player: playerId }).catch(() => {}); if (phase !== "play" || !busy) load(); } });
+      }
+    } else { const b = $("#acct"); if (b) b.hidden = true; }
     track("open", {});
     if (PARAMS.get("practice")) return startPractice(+PARAMS.get("practice"));
     await load();

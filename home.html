@@ -47,8 +47,14 @@ main { max-width: 1160px; margin: 0 auto; padding: 22px 16px 60px; }
 .ascent .tag { font-size: clamp(19px, 2.4vw, 24px); font-weight: 800; margin: 0 0 12px; }
 .ascent .tag span { color: var(--summit); }
 .ascent p.how { color: #d7e3f5; max-width: 34em; margin: 0 0 22px; }
-.rules { display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 24px; padding: 0; list-style: none; }
-.rules li { background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px; padding: 5px 12px; font-size: 13.5px; font-weight: 600; }
+/* The expedition in numbers: big glacier figures over small labels, divided by hairlines (no pills). */
+.rules { display: flex; margin: 2px 0 26px; padding: 0; list-style: none; max-width: 30em; }
+.rules li { flex: 1; min-width: 0; padding: 0 14px; border-left: 1px solid rgba(207, 239, 255, .22); display: flex; flex-direction: column; gap: 4px; }
+.rules li:first-child { padding-left: 0; border-left: 0; }
+.rules b { font: 600 30px/1 var(--pixel); color: #a9e4f5; letter-spacing: .02em; }
+.rules span { font-size: 11.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #c9d8ea; white-space: nowrap; }
+.eyebrow .daily-note { white-space: nowrap; }
+@media (max-width: 420px) { .eyebrow .daily-note { display: none; } .rules li { padding: 0 10px; } .rules b { font-size: 26px; } .rules span { font-size: 10.5px; letter-spacing: .08em; } }
 .cta { display: inline-flex; align-items: center; gap: 10px; background: #f4f8ff; color: #0d1b2e; text-decoration: none; font-weight: 800; font-size: 17px; padding: 14px 24px; border-radius: 14px; box-shadow: 0 4px 0 rgba(0, 0, 0, .25); }
 .cta:hover { transform: translateY(-1px); } .cta:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
 .cta.alt { background: var(--sea); }
@@ -158,7 +164,7 @@ footer a { color: var(--muted); }
       <h1 id="ascent-title">Ascent</h1>
       <p class="tag">Three climbs. Nine picks. <span>One summit.</span></p>
       <p class="how">Each day is an expedition in three stages: Base Camp, High Camp and the Summit. Each stage gives you a category and six conditions; choose three answers that together meet all six. One answer can meet several at once, and every condition you secure takes you higher.</p>
-      <ul class="rules" aria-label="The rules in short"><li>3 stages</li><li>9 picks</li><li>6 conditions each</li><li>No timer</li><li>New every day</li></ul>
+      <ul class="rules" aria-label="The rules in short"><li><b>3</b><span>Stages</span></li><li><b>9</b><span>Picks</span></li><li><b>6</b><span>Holds</span></li><li><b>0</b><span>Timers</span></li></ul>
       <div><a class="cta" id="ascent-play" href="ascent.html">Start today's climb</a></div>
       <p class="status" id="ascent-status"></p>
     </div>
@@ -206,7 +212,7 @@ footer a { color: var(--muted); }
   const status = document.getElementById("ascent-status"), play = document.getElementById("ascent-play"), label = document.getElementById("ascent-day");
   let alt = 2600;
   if (day >= 1) {
-    label.textContent = `Daily expedition #${String(day).padStart(3, "0")}`;
+    label.textContent = `Daily expedition #${String(day).padStart(3, "0")}`; label.append(Object.assign(document.createElement("span"), { className: "daily-note", textContent: " · new every day" }));
     const s = read("day:" + day);
     if (s && s.done) { const holds = s.picks.reduce((t, p) => t | p.mask, 0); let n = 0; for (let m = holds; m; m &= m - 1) n++; const max = s.max || 6000, real = s.alt != null ? s.alt : n * 1000, top = real >= max; alt = Math.round(real * 6000 / max); status.innerHTML = ""; status.append("Today: ", Object.assign(document.createElement("b"), { textContent: top ? "summit reached" : `${real.toLocaleString("en-US")} m` }), ". See how everyone else climbed."); play.textContent = "See today's results"; }
     else if (s && s.picks && s.picks.length) { play.textContent = `Continue the climb · ${3 - s.picks.length} pick${s.picks.length === 2 ? "" : "s"} left`; }

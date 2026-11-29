@@ -232,8 +232,10 @@
     const dayIn = h("input", { type: "number", min: latest + 1, value: Math.max(latest + 1, ...s.days.map(d => d.day + 1), 1), "aria-label": "Day" });
     const pick = h("select", { "aria-label": "Puzzle" }, state.list.filter(p => !p.archived).map(p => h("option", { value: p.id }, `${p.id} · ${p.category} (v${p.version})`)));
     const verIn = h("input", { type: "number", min: 1, placeholder: "latest", "aria-label": "Version" });
+    const STAGES = ["Base Camp", "High Camp", "Summit"];
+    const stageIn = h("select", { "aria-label": "Stage" }, STAGES.map((n, i) => h("option", { value: i + 1 }, `${i + 1} · ${n}`)));
     const doSchedule = async () => {
-      const day = +dayIn.value, id = pick.value;
+      const day = +dayIn.value, id = pick.value, stage = +stageIn.value;
       if (day <= latest) return status(st, SAY.day_already_begun, "bad");
       try {
         const g = await rpc("studio_ascent_get", { p_id: id, p_version: verIn.value ? +verIn.value : null }); if (!g) return status(st, SAY.no_such_puzzle, "bad");
@@ -241,17 +243,17 @@
         if (!pub.analysis.ok) return status(st, "Can't schedule: " + pub.analysis.issues.join("; "), "bad");
         const near = s.days.filter(d => Math.abs(d.day - day) <= 7 && d.day !== day && d.category === g.data.category);
         if (near.length && !confirmAction(`${g.data.category} is also on day ${near.map(d => d.day).join(", ")} (within a week). Schedule anyway?`)) return;
-        const existing = s.days.find(d => d.day === day);
-        if (existing && !confirmAction(`Day ${day} already has ${existing.puzzle} v${existing.version}. Replace it?`)) return;
-        await rpc("studio_ascent_schedule", { p_day: day, p_id: id, p_version: g.version, p_public: pub.public, p_names: pub.names, p_solutions: pub.solutions });
-        status(st, `Day ${day} (${dateOfDay(day)}) is now ${id} v${g.version}.`, "ok"); setTimeout(viewSchedule, 600);
+        const existing = s.days.find(d => d.day === day && (d.stage || 1) === stage);
+        if (existing && !confirmAction(`Day ${day}, ${STAGES[stage - 1]} already has ${existing.puzzle} v${existing.version}. Replace it?`)) return;
+        await rpc("studio_ascent_schedule_stage", { p_day: day, p_stage: stage, p_id: id, p_version: g.version, p_public: pub.public, p_names: pub.names, p_solutions: pub.solutions });
+        status(st, `Day ${day} (${dateOfDay(day)}), ${STAGES[stage - 1]}, is now ${id} v${g.version}.`, "ok"); setTimeout(viewSchedule, 600);
       } catch (e) { status(st, why(e), "bad"); }
     };
     put(main(), 
       h("div.panel", h("h1", "Ascent schedule"), h("p.muted", `Day 1 is ${s.launch}. Today's newest day anywhere in the world: ${latest < 1 ? "none yet (not launched)" : "#" + latest}. Days up to #${latest} have begun and can't be changed.`),
-        h("div.row", h("div", h("label", "Day"), dayIn), h("div", { style: "flex:2" }, h("label", "Puzzle"), pick), h("div", h("label", "Version"), verIn), h("div", h("label", " "), h("button.b.primary#do-schedule", { type: "button", onclick: doSchedule }, "Schedule"))), st),
-      h("div.panel", s.days.length ? h("table", h("thead", h("tr", ["Day", "Date", "Puzzle", "Category", "Players", "Summit", ""].map(t => h("th", t)))),
-        h("tbody", s.days.slice().sort((a, b) => b.day - a.day).map(d => h("tr", h("td", `#${d.day}`), h("td.muted", dateOfDay(d.day)), h("td", h("a", { href: "#puzzles", onclick: e => { e.preventDefault(); state.tab = "puzzles"; edit(d.puzzle, d.version); } }, `${d.puzzle} v${d.version}`)), h("td", d.category), h("td", String(d.players)), h("td", d.summit_pct == null ? "—" : d.summit_pct + "%"),
+        h("div.row", h("div", h("label", "Day"), dayIn), h("div", h("label", "Stage"), stageIn), h("div", { style: "flex:2" }, h("label", "Puzzle"), pick), h("div", h("label", "Version"), verIn), h("div", h("label", " "), h("button.b.primary#do-schedule", { type: "button", onclick: doSchedule }, "Schedule"))), st),
+      h("div.panel", s.days.length ? h("table", h("thead", h("tr", ["Day", "Stage", "Date", "Puzzle", "Category", "Players", "Summit", ""].map(t => h("th", t)))),
+        h("tbody", s.days.slice().sort((a, b) => b.day - a.day || (a.stage || 1) - (b.stage || 1)).map(d => h("tr", h("td", `#${d.day}`), h("td", STAGES[(d.stage || 1) - 1]), h("td.muted", dateOfDay(d.day)), h("td", h("a", { href: "#puzzles", onclick: e => { e.preventDefault(); state.tab = "puzzles"; edit(d.puzzle, d.version); } }, `${d.puzzle} v${d.version}`)), h("td", d.category), h("td", String(d.players)), h("td", d.summit_pct == null ? "—" : d.summit_pct + "%"),
           h("td", d.day > latest ? h("button.b.danger", { type: "button", onclick: async () => { if (!confirmAction(`Remove ${d.puzzle} from day ${d.day}? The day will have no puzzle until you schedule another.`)) return; try { await rpc("studio_ascent_unschedule", { p_day: d.day }); viewSchedule(); } catch (e) { alert(why(e)); } } }, "Unschedule") : h("span.muted", "begun")))))) : h("p.muted", "Nothing scheduled yet.")));
     const gaps = []; for (let d = Math.max(1, latest + 1); d <= latest + 30; d++) if (!s.days.some(x => x.day === d)) gaps.push(d);
     if (gaps.length) add(main().firstChild, h("p.warn", `Unscheduled in the next 30 days: ${gaps.slice(0, 12).map(d => "#" + d).join(", ")}${gaps.length > 12 ? "…" : ""}`));

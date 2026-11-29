@@ -39,7 +39,7 @@ const GW = 'http://localhost:8790', PORT = 8802;
   await p.click('#acct'); await p.click('.da-go:has-text("Sign out")');
   await p.waitForFunction(() => document.querySelector('#acct').textContent === 'Sign in');
   ok('sign out from the home page', true);
-  await p.click('#acct'); await p.fill('#da-email', email); await p.fill('#da-pw', 'wrong-password'); await p.click('.da-go');
+  await p.click('#acct'); await p.waitForSelector('.da-dlg[open] #da-email'); await p.fill('#da-email', email); await p.fill('#da-pw', 'wrong-password'); await p.click('.da-go');
   await p.waitForSelector('.da-msg.bad');
   ok('a wrong password shows a plain-language error', /don't match/.test(await p.textContent('.da-msg')));
   await p.fill('#da-pw', 'secret-pass-1'); await p.click('.da-go'); await p.waitForSelector('.da-dlg h2:has-text("Signed in as")');
@@ -49,8 +49,12 @@ const GW = 'http://localhost:8790', PORT = 8802;
   ok('forgot password sends a reset link (without saying whether the email exists)', /If that email has an account/.test(await p.textContent('.da-msg')));
   // Admins: a red badge, and every expedition (past, today, upcoming) playable from the Ascent menu.
   await fetch(`${GW}/__test/sql`, { method: 'POST', body: JSON.stringify({ sql: `insert into private.admins (user_id) select id from auth.users where email = $1 on conflict do nothing`, params: [email] }) });
+  // A far-future day, so the admin list always has an upcoming expedition whatever the time of day.
+  for (const q of [`delete from public.ascent_days where day = 900`, `insert into public.ascent_days (day, stage, puzzle_id, version, public, solutions) select 900, stage, puzzle_id, version, public, solutions from public.ascent_days where day = 1`,
+    `insert into public.ascent_names (day, stage, key, answer_id, name, mask, canon) select 900, stage, key, answer_id, name, mask, canon from public.ascent_names where day = 1`])
+    await fetch(`${GW}/__test/sql`, { method: 'POST', body: JSON.stringify({ sql: q }) });
   await p.click('.da-close');
-  await p.click('#acct'); await p.click('text=Back to sign in').catch(() => {}); await p.fill('#da-email', email); await p.fill('#da-pw', 'secret-pass-1'); await p.click('.da-go'); await p.waitForSelector('.da-dlg h2:has-text("Signed in as")');
+  await p.click('#acct'); await p.click('text=Back to sign in').catch(() => {}); await p.waitForSelector('.da-dlg[open] #da-email'); await p.fill('#da-email', email); await p.fill('#da-pw', 'secret-pass-1'); await p.click('.da-go'); await p.waitForSelector('.da-dlg h2:has-text("Signed in as")');
   await p.goto(`http://localhost:${PORT}/ascent.html?${q}&day=1`); await p.waitForSelector('#start');
   await p.waitForSelector('#acct .da-admin', { timeout: 15000 });
   ok('an admin sees a red Admin badge', /Admin/.test(await p.textContent('#acct')));

@@ -112,7 +112,7 @@ const W = require('../../tools/ascent/load.cjs')('rules.js', 'solver.js');
   await setDay(3);
   const pr = await rpc(null, 'ascent_practice', { p_day: 1 });
   ok('Practice: a past day is available, with masks', pr && Object.keys(pr.masks).length >= puzzle.answers.length);
-  ok('Practice: the list never includes an open day', (await rpc(null, 'ascent_practice_days')).every(x => x.day < 2));
+  { const oldest = (await admin(`select private.ascent_oldest_open_day() v`))[0].v; ok('Practice: the list never includes an open day (by the server clock)', (await rpc(null, 'ascent_practice_days')).every(x => x.day < oldest)); }
   ok('Reveal: an ended day is open to everyone', !!(await rpc(null, 'ascent_reveal', { p_day: 1, p_player: 'nobody-111' })));
 
   // Disputes.

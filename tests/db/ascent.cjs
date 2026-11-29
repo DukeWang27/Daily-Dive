@@ -120,5 +120,14 @@ const W = require('../../tools/ascent/load.cjs')('rules.js', 'solver.js');
   ok('Disputes: a missing answer is recorded for the editors', (await rpc(dev, 'studio_ascent_disputes', { p_status: 'open' })).some(x => x.text === 'Narwhal'));
   ok('Metrics: refused to players, available to admins', await fails_with(() => rpc(ann, 'studio_ascent_metrics'), 'not_admin') && !!(await rpc(dev, 'studio_ascent_metrics')));
 
+  // Admins play any day, past or upcoming; nobody else can see an upcoming one.
+  ok('Admin play: a guest is refused', await fails_with(() => rpc(null, 'admin_ascent_day', { p_day: 2 }), 'not_admin|permission denied'));
+  ok('Admin play: a player who is not an admin is refused', await fails_with(() => rpc(ann, 'admin_ascent_day', { p_day: 2 }), 'not_admin'));
+  await setDay(1);
+  const up = await rpc(dev, 'admin_ascent_day', { p_day: 2 });
+  ok('Admin play: an admin gets an upcoming day with its masks', up && up.day === 2 && Object.keys(up.masks).length >= 9);
+  const list = await rpc(dev, 'admin_ascent_days');
+  ok('Admin play: the list marks today and upcoming days', list.some(d => d.day === 1 && d.state === 'today') && list.some(d => d.day === 2 && d.state === 'upcoming'));
+  ok('Admin play: playing stores nothing (no results written)', (await admin(`select count(*)::int n from public.ascent_results where day = 2`))[0].n === 0);
   console.log(R.join('\n')); console.log(`\n${R.length - fails} of ${R.length} passed`); await db.end(); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); console.log(R.join('\n')); process.exit(1); });

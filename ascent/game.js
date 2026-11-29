@@ -122,7 +122,8 @@
   // ---------- State ----------
   let mode = "daily";             // "daily" (ranked, once) or "practice" (a past day, replayable, stored nowhere)
   let day = TODAY, puzzle = null, matcher = null, picks = [], done = false, practiceData = null, phase = "loading";
-  let pending = null;             // the recognised name waiting for "Swing"
+  let pending = null;
+  let isAdmin = false, adminRun = false;   // an admin replaying any day (unranked, stored nowhere)             // the recognised name waiting for "Swing"
   const held = () => picks.reduce((t, p) => t | p.mask, 0);
   const altitude = () => R.bits(held()) * R.PER_HOLD;
   const saveLocal = () => { if (mode === "daily") store.set("day:" + day, { picks, done, at: Date.now(), category: puzzle && puzzle.category }); };
@@ -150,7 +151,7 @@
 
   // ---------- Rendering ----------
   const card = () => $("#card");
-  function setMeta() { $("#meta").textContent = mode === "practice" ? `Practice #${day}` : `#${String(day).padStart(3, "0")}`; fitScene(); }
+  function setMeta() { $("#meta").textContent = mode === "practice" ? `${adminRun ? "Admin" : "Practice"} #${day}` : `#${String(day).padStart(3, "0")}`; fitScene(); }
   // Frame the climber in the part of the screen the card doesn't cover (scene.setInset, when the scene offers it).
   function fitScene() { if (!scene || !scene.setInset) return; requestAnimationFrame(() => { const c = $("#card"), t = $(".top"); if (!c) return; const r = c.getBoundingClientRect(), wide = innerWidth >= 900; scene.setInset({ top: t ? t.getBoundingClientRect().bottom : 0, bottom: wide ? 0 : Math.max(0, innerHeight - r.top) }); }); }
   function render(err) {
@@ -192,7 +193,7 @@
   function renderIntro(c) {
     const started = picks.length > 0;
     c.classList.add("intro");
-    add(c, h("p.eyebrow", mode === "practice" ? `Practice climb · expedition #${day}` : `Daily expedition #${String(day).padStart(3, "0")}`),
+    add(c, h("p.eyebrow", mode === "practice" ? `${adminRun ? "Admin run" : "Practice climb"} · expedition #${day}` : `Daily expedition #${String(day).padStart(3, "0")}`),
       h("p.title", "Ascent"),
       h("p.lede", "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
       signpost("Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
@@ -447,10 +448,10 @@
     if (!days.length) add(list, h("p.fine", "No past expeditions yet: the first practice climbs appear the day after Ascent opens."));
     for (const d of days) add(list, h("button.leg", { type: "button", style: "text-align:left;color:inherit", onclick: () => { dlg.close(); startPractice(d.day); } }, h("div.t", h("b", `#${d.day} · ${d.category}`), h("span", "Climb"))));
   }
-  async function startPractice(n) {
+  async function startPractice(n, asAdmin) {
     try {
-      const d = await api.practice(n); if (!d) throw new Error("none");
-      mode = "practice"; day = n; practiceData = d; puzzle = unpack(d.puzzle); matcher = Match.create(puzzle.names); picks = []; done = false;
+      const d = asAdmin ? await A.rpc("admin_ascent_day", { p_day: n }) : await api.practice(n); if (!d) throw new Error("none");
+      adminRun = !!asAdmin; mode = "practice"; day = n; practiceData = d; puzzle = unpack(d.puzzle); matcher = Match.create(puzzle.names); picks = []; done = false;
       if (scene.setRoute) scene.setRoute([]); scene.setAltitude(0, { instant: true, summit: false }); gauge(0); track("practice", { day: n });
       phase = "intro"; render();
     } catch { toast("That practice climb isn't available."); }
@@ -506,7 +507,7 @@
         h("div.fig", h("b", `${s.streak}`), "Day streak"), h("div.fig", h("b", `${s.perfectRate}%`), "Perfect rate")),
       s.ach.length ? h("div", h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Achievements"), h("div.legs", s.ach.map(([t, d]) => h("div.leg", h("div.t", h("b", t)), h("p.fine", { style: "margin:2px 0 0" }, d))))) : null,
       h("div.legs", { style: "margin-top:12px" }, list.slice(0, 7).map(x => h("div.leg", h("div.t", h("b", `#${x.day}${x.category ? " · " + x.category : ""}`), h("span", x.holds === 6 ? "Summit" : m(x.holds * 1000)))))),
-      h("div", { id: "rank-box" }),
+      h("div", { id: "rank-box" }), isAdmin ? h("div", { id: "admin-box" }) : null,
       h("div.row", { style: "margin-top:14px" },
         OFFLINE ? null : A && A.signedIn ? h("span.fine", `Signed in as ${A.profile.username}`) : h("button.btn.ghost", { type: "button", onclick: () => { dlg.close(); window.DeepleAccount && DeepleAccount.open(); } }, "Sign in to keep your stats"),
         h("button.btn.ghost", { type: "button", onclick: () => dlg.close() }, "Close")),
@@ -515,7 +516,16 @@
         "Reduce motion (fade between heights instead of climbing)"),
       h("p.fine", "Ascent's statistics and rankings are separate from Deeple Classic's."));
     dlg.showModal();
+    if (isAdmin) adminList($("#admin-box"), dlg);
     if (!OFFLINE) { try { const rk = await rpc("ascent_ranking", { p_day: TODAY, p_scope: "global" }); if (rk && rk.length) add($("#rank-box"), h("h3", { style: "font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px" }, "Today's ranking"), h("div.legs", rk.slice(0, 10).map(x => h("div.leg", h("div.t", h("b", `${x.place}. ${x.username}`), h("span", x.holds === 6 ? "Summit" : m(x.altitude))))))); } catch { /* none yet */ } }
+  }
+  // Admins: every scheduled expedition, past, today and upcoming, playable as an unranked run.
+  async function adminList(box, dlg) {
+    if (!box) return;
+    let days = []; try { days = await A.rpc("admin_ascent_days", {}); } catch { days = []; }
+    add(box, h("h3.admin-h", "Admin · every expedition"), h("p.fine", { style: "margin:0 0 8px" }, "Play any day as an admin run. Unranked: nothing is saved, and rankings, statistics and streaks don't change."),
+      h("div.admin-days", days.map(d => h("button.admin-day", { type: "button", onclick: () => { dlg.close(); startPractice(d.day, true); } },
+        h("b", `#${d.day}`), h("span", d.category), h(`em.st-${d.state}`, d.state === "today" ? "Today" : d.state === "past" ? "Past" : "Upcoming")))));
   }
   function toast(t) { const n = $("#toast"); n.textContent = t; n.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { n.hidden = true; }, 2600); }
 
@@ -538,6 +548,8 @@
       await A.init(BACKEND).catch(() => {}); if (A.signedIn) rpc("ascent_claim", { p_player: playerId }).catch(() => {});
       if (window.DeepleAccount) {
         DeepleAccount.button($("#acct")); DeepleAccount.ready();
+        const checkAdmin = async () => { isAdmin = false; if (A.state === "in" || A.state === "new") { try { isAdmin = !!(await A.rpc("studio_whoami", {})).admin; } catch { isAdmin = false; } } };
+        await checkAdmin(); DeepleAccount.onChange(checkAdmin);
         // Signing in during a visit: move this device's expedition to the account, then show the account's day.
         let was = A.signedIn;
         DeepleAccount.onChange(async () => { if (A.signedIn !== was) { was = A.signedIn; if (A.signedIn) await rpc("ascent_claim", { p_player: playerId }).catch(() => {}); if (phase !== "play" || !busy) load(); } });

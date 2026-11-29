@@ -189,6 +189,14 @@ button { cursor: pointer; }
 .friends { display: grid; }
 .friend { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 14px; color: var(--mist); }
 
+/* Admin: a red role, every expedition playable as an unranked run */
+.admin-h { margin: 16px 0 6px; font: 800 13px/1.2 var(--cond); letter-spacing: .16em; text-transform: uppercase; color: #ff6b5e; }
+.admin-days { display: grid; gap: 4px; max-height: 40dvh; overflow: auto; }
+.admin-day { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; text-align: left; padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255, 107, 94, .3); background: rgba(255, 107, 94, .06); color: var(--paper); font: 600 14px/1.2 var(--ui); cursor: pointer; }
+.admin-day:hover { background: rgba(255, 107, 94, .16); }
+.admin-day b { font: 800 15px/1 var(--cond); color: #ff8a7e; }
+.admin-day em { font-style: normal; font: 700 11px/1 var(--cond); letter-spacing: .12em; text-transform: uppercase; padding: 3px 7px; border-radius: 3px; }
+.admin-day em.st-past { color: var(--mist); background: rgba(223, 230, 238, .1); } .admin-day em.st-today { color: #0b1f33; background: var(--sign); } .admin-day em.st-upcoming { color: #fff; background: #d9443a; }
 /* Dialogs */
 dialog { border: 1px solid var(--rule); border-top: 3px solid var(--sign); border-radius: 6px; background: var(--slate); color: var(--text); padding: 18px; width: min(460px, calc(100vw - 24px)); max-height: 86dvh; }
 dialog::backdrop { background: rgba(4, 9, 18, .6); }

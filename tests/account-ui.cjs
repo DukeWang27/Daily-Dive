@@ -47,6 +47,18 @@ const GW = 'http://localhost:8790', PORT = 8802;
   await p.click('.da-go:has-text("Sign out")'); await p.waitForFunction(() => document.querySelector('#acct').textContent === 'Sign in');
   await p.click('#acct'); await p.click('text=Forgot your password?'); await p.fill('#da-email', email); await p.click('.da-go'); await p.waitForSelector('.da-msg.good');
   ok('forgot password sends a reset link (without saying whether the email exists)', /If that email has an account/.test(await p.textContent('.da-msg')));
+  // Admins: a red badge, and every expedition (past, today, upcoming) playable from the Ascent menu.
+  await fetch(`${GW}/__test/sql`, { method: 'POST', body: JSON.stringify({ sql: `insert into private.admins (user_id) select id from auth.users where email = $1 on conflict do nothing`, params: [email] }) });
+  await p.click('.da-close');
+  await p.click('#acct'); await p.click('text=Back to sign in').catch(() => {}); await p.fill('#da-email', email); await p.fill('#da-pw', 'secret-pass-1'); await p.click('.da-go'); await p.waitForSelector('.da-dlg h2:has-text("Signed in as")');
+  await p.goto(`http://localhost:${PORT}/ascent.html?${q}&day=1`); await p.waitForSelector('#start');
+  await p.waitForSelector('#acct .da-admin', { timeout: 15000 });
+  ok('an admin sees a red Admin badge', /Admin/.test(await p.textContent('#acct')));
+  await p.click('#menu'); await p.waitForSelector('.admin-day', { timeout: 15000 });
+  const states = await p.$$eval('.admin-day em', n => n.map(x => x.textContent));
+  ok('the admin menu lists every expedition with past, today and upcoming', states.includes('Today') && states.includes('Upcoming'), states.join(','));
+  await p.click('.admin-day:has(em.st-upcoming)'); await p.waitForFunction(() => /Admin #/.test(document.querySelector('#meta').textContent), null, { timeout: 15000 }).catch(() => {});
+  ok('an admin can play an upcoming day as an unranked run', /Admin run/.test(await p.textContent('#card')) && /Admin #/.test(await p.textContent('#meta')));
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close(); srv.close();
   console.log(R.join('\n')); console.log(`\n${R.length - fails} of ${R.length} passed`); process.exit(fails ? 1 : 0);

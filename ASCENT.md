@@ -94,7 +94,7 @@ days in `content/ascent/schedule.json` into SQL and offline day files), and `nod
    things and are safe to run twice. Nothing existing is changed except `log_event`, which accepts more event kinds.
 3. Set the launch date in **two places that must match**:
    - `update public.game_config set value = 'YYYY-MM-DD' where key = 'ascent_launch';`
-   - `LAUNCH` in `ascent/game.js` and `home.html` (default `2026-12-01`).
+   - `LAUNCH` in `ascent/game.js` and `home.html` (currently `2026-11-29`, the date Ascent #001 went live).
 4. Load the puzzles. Either run `content/ascent/build/sql/day_*.sql`, or schedule them in Studio.
 5. Make yourself an admin (above).
 6. Open a pull request from `ascent` to `main` and merge it. Vercel deploys: `/` becomes the Deeple home, with Ascent at

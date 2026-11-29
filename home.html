@@ -132,7 +132,7 @@ footer a { color: var(--muted); }
 (function () {
   "use strict";
   // Today's expedition number and whether this device has played it (nothing is sent anywhere from this page).
-  const L = (window.ASCENT_LAUNCH || "2026-12-01").split("-").map(Number), now = new Date();
+  const L = (window.ASCENT_LAUNCH || "2026-11-29").split("-").map(Number), now = new Date();
   const day = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(L[0], L[1] - 1, L[2])) / 864e5) + 1;
   const read = k => { try { return JSON.parse(localStorage.getItem("deeple:ascent:" + k)); } catch { return null; } };
   const status = document.getElementById("ascent-status"), play = document.getElementById("ascent-play"), label = document.getElementById("ascent-day");

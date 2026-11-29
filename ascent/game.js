@@ -22,6 +22,15 @@
     return n;
   };
   const fmt = n => Number(n).toLocaleString("en-US"), m = n => `${fmt(n)} m`;
+  // Pick tiers: how many new conditions one pick secured. Rarer swings get rarer colours.
+  const TIERS = [
+    { rarity: "Slip", name: "Slip", color: "#8f9aab", note: "nothing new" },
+    { rarity: "Common", name: "Foothold", color: "#dbe4ee", note: "1 new hold" },
+    { rarity: "Rare", name: "Anchor", color: "#5ec8ff", note: "2 holds in one swing" },
+    { rarity: "Epic", name: "Ridge Run", color: "#ff7eb0", note: "3 holds in one swing" },
+    { rarity: "Legendary", name: "Summit Strike", color: "#ffc83d", note: "4+ holds in one swing" },
+  ];
+  const tierOf = gain => TIERS[Math.min(4, Math.round((gain || 0) / 1000))];
 
   // ---------- Configuration ----------
   const PARAMS = new URLSearchParams(location.search);
@@ -31,7 +40,7 @@
   const OFFLINE = !!window.ASCENT_OFFLINE || PARAMS.has("offline");
   const DAYS_PATH = window.ASCENT_DAYS_PATH || "ascent-days/";
   const TEST = PARAMS.has("test");
-  const LAUNCH = (PARAMS.get("launch") || window.ASCENT_LAUNCH || "2026-12-01").split("-").map(Number);
+  const LAUNCH = (PARAMS.get("launch") || window.ASCENT_LAUNCH || "2026-11-29").split("-").map(Number);
   const CLASSIC_URL = window.ASCENT_CLASSIC_URL || "index.html";
   const MIN_STATS = 20;          // community figures need at least this many finished expeditions
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches || PARAMS.has("still");
@@ -153,8 +162,10 @@
     puzzle.conditions.forEach((cond, i) => {
       const by = picks.findIndex(p => (p.mask & ~picks.slice(0, picks.indexOf(p)).reduce((t, q) => t | q.mask, 0)) >> i & 1);
       const got = by >= 0;
-      list.append(h(`li.hold${got ? ".got" : final ? ".missed" : ""}`, { "data-i": i, "aria-label": `${cond.text}: ${got ? `secured by pick ${by + 1}` : final ? "missed" : "open"}` },
-        h("span.mk", got ? String(by + 1) : ""), h("span", cond.text)));
+      const li = h(`li.hold${got ? ".got" : final ? ".missed" : ""}`, { "data-i": i, "aria-label": `${cond.text}: ${got ? `secured by pick ${by + 1}` : final ? "missed" : "open"}` },
+        h("span.mk", got ? String(by + 1) : ""), h("span", cond.text));
+      if (got) li.style.setProperty("--tc", tierOf(picks[by].gain).color);
+      list.append(li);
     });
     return list;
   }
@@ -163,18 +174,23 @@
     const row = h("div.picks");
     for (let i = 0; i < 3; i++) {
       const p = picks[i], n = h("span.n"); n.innerHTML = AXE; n.append(`Pick ${i + 1}`);
-      row.append(p ? h("div.pick.done", n, h("b", { title: p.name }, p.name), h(`span.gain${p.gain ? "" : ".zero"}`, p.gain ? `+${m(p.gain)}` : "+0 m · nothing new"))
-        : h(`div.pick${i === picks.length && !done ? ".next" : ""}`, n, h("span", { style: "color:var(--faint);font-size:12.5px" }, i === picks.length && !done ? "Your next pick" : "—")));
+      if (p) { const t = tierOf(p.gain), el = h("div.pick.done", n, h("b", { title: p.name }, p.name), h("span.gain", `+${m(p.gain)}`, h("em", t.rarity))); el.style.setProperty("--tc", t.color); row.append(el); }
+      else row.append(h(`div.pick${i === picks.length && !done ? ".next" : ""}`, n, h("span.empty", i === picks.length && !done ? "Your next pick" : "—")));
     }
     return row;
+  }
+  // Today's route on a trail-sign plaque, with the altitude reached so far beside it.
+  function signpost(label) {
+    return h("div.signpost", h("div.plaque", h("small", label), h("h1", puzzle.category)),
+      h("div.alt-read", "Altitude", h("b#alt-read", fmt(altitude())), "metres"));
   }
   function renderIntro(c) {
     const started = picks.length > 0;
     c.classList.add("intro");
     c.append(h("p.eyebrow", mode === "practice" ? `Practice climb · expedition #${day}` : `Daily expedition #${String(day).padStart(3, "0")}`),
-      h("h1", "Ascent"),
+      h("p.title", "Ascent"),
       h("p.lede", "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
-      h("div.today", h("p.eyebrow", "Today's category"), h("b", puzzle.category), puzzle.category_rule ? h("p.fine", puzzle.category_rule) : null),
+      signpost("Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
       h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); startPlay(); } }, started ? `Continue the climb · ${3 - picks.length} pick${3 - picks.length === 1 ? "" : "s"} left` : "Start climbing"),
       h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), h("span", { style: "color:var(--faint)" }, "·"), h("button.link", { type: "button", onclick: openPractice }, "Practice"), h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", "One ranked expedition a day. No timer: take as long as you like.") : h("p.fine", "Practice climbs don't count towards rankings or streaks."));
@@ -190,8 +206,8 @@
     const go = h("button.btn", { type: "submit", id: "go" }, "Check");
     const form = h("form.entry", { onsubmit: e => { e.preventDefault(); submit(); } }, input, go);
     input.addEventListener("input", () => { if (pending) { pending = null; go.textContent = "Check"; go.classList.remove("swing"); hint(""); } });
-    c.append(h("div.cat", h("div", h("p.eyebrow", `Pick ${Math.min(3, picks.length + 1)} of 3 · ${m(altitude())}`), h("h1", puzzle.category)), h("button.link", { type: "button", onclick: openTutorial }, "Rules")),
-      puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null, holdsList(false), picksRow(), form, h("p.hint#hint", { role: "status" }));
+    c.append(signpost(`Pick ${Math.min(3, picks.length + 1)} of 3 · #${String(day).padStart(3, "0")}`),
+      h("p.rule", puzzle.category_rule || "", h("button.link", { type: "button", onclick: openTutorial }, "Rules")), holdsList(false), picksRow(), form, h("p.hint#hint", { role: "status" }));
   }
   const singular = cat => { const w = String(cat).toLowerCase(); return /ies$/.test(w) ? w.slice(0, -3) + "y" : /(ches|shes|xes|sses)$/.test(w) ? w.slice(0, -2) : /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w; };
   function hint(text, kind, extra) { const n = $("#hint"); if (!n) return; n.className = "hint" + (kind ? " " + kind : ""); n.textContent = ""; if (text) n.append(text); if (extra) n.append(extra); }
@@ -245,18 +261,22 @@
     // Holds being secured now show as open until their strike lands.
     for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li) { li.classList.remove("got"); li.querySelector(".mk").textContent = ""; } }
     if (scene.fallback) S.play(newHolds ? "strike" : "repeat");
-    floatGain(r.gain);
+    // Fold the card down to the signpost and the six conditions, so the climb itself is in view.
+    const tier = tierOf(r.gain);
+    card().classList.add("climbing"); fitScene();
+    tierSign(tier, r.gain);
     let struck = 0;   // the scene numbers holds across the whole climb; count this pick's own
-    await scene.climb(before, after, { holds: newHolds, onHold: () => {
+    await scene.climb(before, after, { holds: newHolds, speed: reduce ? 1 : 0.5, onHold: () => {
       const i = freshBits[struck++]; const li = i != null && document.querySelector(`.hold[data-i="${i}"]`);
-      if (li) { li.classList.add("got", "flash"); li.querySelector(".mk").textContent = String(slot); }
+      if (li) { li.style.setProperty("--tc", tier.color); li.classList.add("got", "flash"); li.querySelector(".mk").textContent = String(slot); }
+      countUp(before + struck * R.PER_HOLD); gauge(Math.min(after, before + struck * R.PER_HOLD));
       if (scene.fallback) S.play("hold", { step: struck - 1 });
     } }).catch(() => {});
-    fitScene();
-    for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li && !li.classList.contains("got")) { li.classList.add("got"); li.querySelector(".mk").textContent = String(slot); } }
-    gauge(after); S.ambience && S.ambience(after);
+    card().classList.remove("climbing"); fitScene();
+    for (const i of freshBits) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li && !li.classList.contains("got")) { li.style.setProperty("--tc", tier.color); li.classList.add("got"); li.querySelector(".mk").textContent = String(slot); } }
+    gauge(after); countUp(after); S.ambience && S.ambience(after);
     busy = false;
-    hint(r.gain ? `${r.name}: +${m(r.gain)}${R.bits(r.mask & ~r.fresh) ? ` (and ${R.bits(r.mask & ~r.fresh)} already secured)` : ""}.` : `${r.name} met nothing new: +0 m.`, r.gain ? "good" : "warn");
+    hint(r.gain ? `${r.name}: ${tier.rarity} ${tier.name}, +${m(r.gain)}${R.bits(r.mask & ~r.fresh) ? ` (and ${R.bits(r.mask & ~r.fresh)} already secured)` : ""}.` : `${r.name} met nothing new: a slip, +0 m.`, r.gain ? "good" : "warn");
     if (done) {
       if (after === 6000) { if (scene.fallback) S.play("summit"); await scene.summit().catch(() => {}); }
       if (mode === "daily") track("finish", { holds: R.bits(held()), picks: picks.length });
@@ -265,6 +285,18 @@
       const i = $("#answer"); if (i) { i.disabled = false; i.value = ""; i.placeholder = `Name ${/^[aeiou]/i.test(puzzle.category) ? "an" : "a"} ${singular(puzzle.category)}…`; i.focus({ preventScroll: true }); }
       const g = $("#go"); if (g) g.disabled = false;
     }
+  }
+  // The tier sign over the mountain, and the altitude readout counting up as each hold is set.
+  function tierSign(t, gain) {
+    document.querySelectorAll(".tier-pop").forEach(n => n.remove());
+    const n = h("div.tier-pop", { role: "status" }, h("div", h("small", t.rarity === "Slip" ? "No new hold" : t.rarity), h("b", t.name)), h("span.gain", `+${m(gain)}`));
+    n.style.setProperty("--tc", t.color); document.body.append(n); setTimeout(() => n.remove(), 2700);
+  }
+  function countUp(to) {
+    const el = $("#alt-read"); if (!el) return; const from = +el.textContent.replace(/\D/g, "") || 0; if (to <= from) { el.textContent = fmt(to); return; }
+    const t0 = performance.now(), d = reduce ? 0 : 700;
+    const step = now => { const k = d ? Math.min(1, (now - t0) / d) : 1; el.textContent = fmt(Math.round((from + (to - from) * k) / 10) * 10); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
   }
   function floatGain(gain) {
     const n = h("div.float-gain", gain ? `+${m(gain)}` : "+0 m"); n.style.left = "50%"; n.style.top = "38%"; if (!gain) n.style.color = "var(--muted)";
@@ -284,13 +316,15 @@
     const c = card(); c.textContent = ""; c.classList.add("results");
     const alt = altitude(), holds = R.bits(held()), summit = holds === 6;
     c.append(h("p.eyebrow", mode === "practice" ? `Practice · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${puzzle.category}`),
-      h("h2", summit ? "Summit! 6,000 m" : m(alt)),
-      h("p.sub", summit ? `All six holds with ${picks.length} pick${picks.length === 1 ? "" : "s"}.${picks.length < 3 ? " Alpine style." : ""}` : `${holds} of 6 holds · ${picks.length} picks used`));
+      h("div.summit-head", h("h2", fmt(alt), h("small", "m")), summit ? h("span.flag", picks.length < 3 ? "Summit · alpine style" : "Summit") : h("span.eyebrow", `${holds} of 6 holds`)),
+      h("p.sub", summit ? `All six holds with ${picks.length} pick${picks.length === 1 ? "" : "s"}.` : `${holds} of 6 holds · ${picks.length} picks used · ${fmt(6000 - alt)} m short of the summit`));
     // Each pick: what it secured, what it repeated.
     const legs = h("div.legs"); let before = 0;
     picks.forEach((p, k) => {
       const ul = h("ul"); puzzle.conditions.forEach((cond, i) => { if (p.mask >> i & 1) ul.append(h(`li${before >> i & 1 ? ".again" : ""}`, { title: before >> i & 1 ? "already secured" : "" }, cond.text)); });
-      legs.append(h("div.leg", h("div.t", h("b", `${k + 1}. ${p.name}`), h(`span${p.gain ? "" : ".zero"}`, `+${m(p.gain)}`)), ul.childNodes.length ? ul : h("p.fine", { style: "margin:4px 0 0" }, "Met none of the conditions.")));
+      const t = tierOf(p.gain), leg = h("div.leg", h("span.pn", `P${k + 1}`), h("span.t", p.name), h("span.alt", `+${m(p.gain)}`, h("em", t.rarity === "Slip" ? "Slip" : `${t.rarity} · ${t.name}`)),
+        ul.childNodes.length ? ul : h("ul", h("li.again", "Met none of the conditions")));
+      leg.style.setProperty("--tc", t.color); legs.append(leg);
       before |= p.mask;
     });
     c.append(h("h3", "Your route"), legs);
@@ -318,13 +352,15 @@
       box.append(h("p.fine", OFFLINE || mode === "practice" ? "Community statistics appear in the daily expedition on the live site." : `Community statistics are still developing: ${st && st.n ? `${fmt(st.n)} finished expedition${st.n === 1 ? "" : "s"} so far` : "be one of the first to finish"}. They appear from ${MIN_STATS} finished expeditions.`));
       return;
     }
-    const max = Math.max(...st.hist, 1), bars = h("div.dist", { role: "img", "aria-label": `Results of ${fmt(st.n)} expeditions: ` + st.hist.map((n, i) => `${i * 1000} m: ${n}`).join(", ") });
-    st.hist.forEach((n, i) => { const b = h(`div.bar${i === mine ? ".me" : ""}`, { title: `${fmt(i * 1000)} m: ${fmt(n)} player${n === 1 ? "" : "s"}` }); b.style.height = `${Math.max(2, 100 * n / max)}%`; bars.append(b); });
-    box.append(bars, h("div.dist-x", st.hist.map((_, i) => h("span", i === 6 ? "Summit" : `${i}k`))));
-    const below = st.below_pct || 0, tied = st.tied_pct || 0;
-    box.append(h("p.callout", { style: "margin-top:10px" }, mine === 0 ? `You reached ${m(0)}.` : `You reached ${m(mine * 1000)} and outperformed ${Math.round(below)}% of today's players`, mine === 0 ? "" : tied > 0 ? ` (${Math.round(tied)}% reached the same height).` : "."),
-      h("div.figs", h("div.fig", h("b", m(st.mean || 0)), "Average"), h("div.fig", h("b", m(st.median || 0)), "Median"), h("div.fig", h("b", `${st.summit_pct || 0}%`), "Reached the summit"), h("div.fig", h("b", fmt(st.n)), "Finished expeditions")),
-      h("p.fine", "Percentile: the share of today's finished expeditions that ended lower than yours. Equal altitudes are ties."));
+    const below = st.below_pct || 0, tied = st.tied_pct || 0, max = Math.max(...st.hist, 1);
+    box.append(h("div.standing", h("b", `${Math.round(below)}%`), h("span", mine === 0 ? `of today's climbers also stayed at base camp.` : `You reached ${m(mine * 1000)} and outperformed ${Math.round(below)}% of today's players${tied > 0 ? ` (${Math.round(tied)}% reached the same height)` : ""}.`)));
+    // One rung per altitude, summit at the top (drawn bottom-up, so the DOM runs 0 m to 6,000 m).
+    const bars = h("div.dist", { role: "img", "aria-label": `Results of ${fmt(st.n)} expeditions: ` + st.hist.map((n, i) => `${i * 1000} m: ${n}`).join(", ") });
+    st.hist.forEach((n, i) => { const b = h(`div.bar${i === mine ? ".me" : ""}`, { title: `${fmt(i * 1000)} m: ${fmt(n)} player${n === 1 ? "" : "s"}` }, h("span.lab", i === 6 ? "Summit" : i === 0 ? "Base" : `${i},000`), h("i"), h("span.pct", `${Math.round(100 * n / st.n)}%`)); b.querySelector("i").style.setProperty("--w", `${100 * n / max}%`); bars.append(b); });
+    box.append(bars, h("table.register", h("tbody",
+      h("tr", h("td", "Climbers who finished today"), h("td", fmt(st.n))), h("tr", h("td", "Average altitude"), h("td", m(st.mean || 0))),
+      h("tr", h("td", "Median altitude"), h("td", m(st.median || 0))), h("tr", h("td", "Reached the summit"), h("td", `${st.summit_pct || 0}%`)))),
+      h("p.fine", "Outperformed: the share of today's finished expeditions that ended lower than yours. Equal altitudes are ties."));
   }
   function practiceAnswers() { return puzzle.names.filter(x => x.name === x.canon).map(x => [x.answer_id, x.name, (practiceData.masks[x.name] || [0, 0, 0])[2]]); }
   // The near miss: one changed pick that would have climbed highest (most familiar answer first), and verified solutions.
@@ -365,7 +401,7 @@
   // ---------- Sharing (spoiler-free) ----------
   function shareText(st) {
     const lines = [`ASCENT #${String(day).padStart(3, "0")}`, `${fmt(altitude())} / 6,000 m${altitude() === 6000 ? " ⛰ summit" : ""}`];
-    picks.forEach((p, k) => lines.push(`Pick ${k + 1}: +${fmt(p.gain)} m`));
+    picks.forEach((p, k) => lines.push(`Pick ${k + 1}: +${fmt(p.gain)} m · ${tierOf(p.gain).name}`));
     if (st && st.n >= MIN_STATS) lines.push(`Top ${Math.max(1, Math.round(100 - (st.below_pct || 0)))}% of players`);
     lines.push("deeplegame.com/ascent");
     return lines.join("\n");
@@ -386,7 +422,7 @@
     g.fillStyle = "#8fd3ff"; g.font = "800 22px Inter, sans-serif"; g.fillText(`ASCENT #${String(day).padStart(3, "0")}`, 56, 128);
     g.fillStyle = "#f4f8ff"; g.font = "900 76px Inter, sans-serif"; g.fillText(altitude() === 6000 ? "Summit" : m(altitude()), 56, 230);
     g.fillStyle = "#a8bad6"; g.font = "600 26px Inter, sans-serif"; g.fillText(`${fmt(altitude())} / 6,000 m`, 56, 272);
-    picks.forEach((p, k) => { g.fillStyle = "#ffcf6b"; g.font = "800 28px Inter, sans-serif"; g.fillText(`Pick ${k + 1}: +${fmt(p.gain)} m`, 56, 340 + k * 44); });
+    picks.forEach((p, k) => { const t = tierOf(p.gain); g.fillStyle = t.color; g.font = "800 28px Inter, sans-serif"; g.fillText(`Pick ${k + 1}: +${fmt(p.gain)} m · ${t.name}`, 56, 340 + k * 44); });
     if (st && st.n >= MIN_STATS) { g.fillStyle = "#7fe0b5"; g.font = "800 28px Inter, sans-serif"; g.fillText(`Top ${Math.max(1, Math.round(100 - (st.below_pct || 0)))}% of players`, 56, 500); }
     g.fillStyle = "#a8bad6"; g.font = "600 22px Inter, sans-serif"; g.fillText("deeplegame.com/ascent", 56, 580);
     try {
@@ -419,9 +455,9 @@
 
   // ---------- Tutorial (about 30 seconds, interactive) ----------
   const TUT = { cat: "Animals", conds: ["Starts with S", "Contains the letter Z", "Lives in water", "Can fly", "7 or more letters", "Ends with R"],
-    steps: [{ name: "Swordfish", mask: 0b010101, text: "Swordfish meets three at once: S, water, and 7+ letters. +3,000 m." },
-      { name: "Zebra", mask: 0b000010, text: "Zebra adds the Z. +1,000 m." },
-      { name: "Kingfisher", mask: 0b110000 | 0b001000, text: "Kingfisher flies and ends with R. It's 7+ letters too, but that hold is already yours: no extra metres. +2,000 m, summit!" }] };
+    steps: [{ name: "Swordfish", mask: 0b010101, text: "Swordfish meets three at once: S, water, and 7+ letters. Three holds in one swing is an Epic Ridge Run: +3,000 m." },
+      { name: "Zebra", mask: 0b000010, text: "Zebra adds the Z. One new hold is a Foothold: +1,000 m." },
+      { name: "Kingfisher", mask: 0b110000 | 0b001000, text: "Kingfisher flies and ends with R. It's 7+ letters too, but that hold is already yours: no extra metres. Two new holds is a Rare Anchor: +2,000 m, and the summit!" }] };
   function openTutorial() {
     const dlg = $("#tutorial"); let k = -1;
     const draw = () => {
@@ -430,7 +466,7 @@
       dlg.append(h("h2#tut-title", k < 0 ? "How to play Ascent" : k < 3 ? `Pick ${k + 1}: ${TUT.steps[k].name}` : "That's it"),
         k < 0 ? h("p.rule", "Each day: a category and six conditions (holds). You have three ice picks: three answers. An answer can meet several holds at once; each hold counts once. Every new hold is +1,000 m. All six is the summit.") : null,
         h("p.eyebrow", `Example · ${TUT.cat}`),
-        h("ul.tut-holds", TUT.conds.map((c, i) => h(`li${heldNow >> i & 1 ? ".on" : ""}`, h("i", heldNow >> i & 1 ? "✓" : ""), c))),
+        h("ul.tut-holds", TUT.conds.map((c, i) => h(`li${heldNow >> i & 1 ? ".on" : ""}`, { "aria-label": `${c}: ${heldNow >> i & 1 ? "secured" : "open"}` }, h("i"), c))),
         h("p", { style: "min-height:3em" }, k < 0 ? "Watch a perfect climb:" : k < 3 ? TUT.steps[k].text : "Typing only checks the name. A pick is committed when you swing, and you see what it meets only then. Typos and unknown answers never use a pick; an answer that meets nothing new does."),
         h("div.row", k < 3 ? h("button.btn", { type: "button", onclick: () => { k++; if (k < 3) S.play && S.play(TUT.steps[k].mask ? "strike" : "repeat"); draw(); } }, k < 0 ? "Show me" : "Next pick") : h("button.btn", { type: "button", onclick: () => { dlg.close(); store.set("tutorial-seen", true); track("tutorial", {}); } }, "Start climbing"),
           k < 3 ? h("button.link", { type: "button", onclick: () => { dlg.close(); store.set("tutorial-seen", true); } }, "Skip") : null),

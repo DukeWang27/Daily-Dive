@@ -41,7 +41,7 @@ const sql = (q, params) => fetch(`${GW}/__test/sql`, { method: 'POST', body: JSO
     await type('Swordfish'); await p.click('#go');
     await p.waitForFunction(() => Ascent.state.phase === 'result' && document.querySelector('.legs') && document.querySelector('.sol'), null, { timeout: 15000 });
     const txt = await p.textContent('#card');
-    ok(`${vp}: result 5,000 m with route, missed hold and a reveal`, /5,000 m/.test(txt) && /Missed/.test(txt) && /Contains the letter Z/.test(txt) && /Routes to the summit/.test(txt));
+    ok(`${vp}: result 5,000 m with route, missed hold and a reveal`, /5,000 ?m/.test(txt) && /Missed/.test(txt) && /Contains the letter Z/.test(txt) && /Routes to the summit/.test(txt));
     ok(`${vp}: near miss names a replacement that would have reached the summit`, /would have reached the summit/.test(txt));
     ok(`${vp}: under 20 finished expeditions, no invented statistics`, /still developing/.test(txt) && !(await p.$('.dist')));
     ok(`${vp}: result layout`, (await audit(p, '.card')).length === 0, (await audit(p, '.card')).join('; '));

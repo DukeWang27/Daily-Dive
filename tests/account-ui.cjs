@@ -23,6 +23,7 @@ const GW = 'http://localhost:8790', PORT = 8802;
   await p.waitForSelector('.da-dlg h2:has-text("Signed in as")');
   ok('create account and choose a username without leaving Ascent', p.url().includes('/ascent.html'));
   await p.click('.da-close');
+  ok('a signed-in player who is not an admin is not offered a replay', !(await p.$('button:has-text("Replay any day"), button:has-text("Practice")')));
   await p.waitForFunction(() => /^Summiter/.test(document.querySelector('#acct').textContent));
   ok('the button shows the username', /^Summiter/.test(await p.textContent('#acct')));
   // The same session in Classic.
@@ -58,7 +59,9 @@ const GW = 'http://localhost:8790', PORT = 8802;
   await p.goto(`http://localhost:${PORT}/ascent.html?${q}&day=1`); await p.waitForSelector('#start');
   await p.waitForSelector('#acct .da-admin', { timeout: 15000 });
   ok('an admin sees a red Admin badge', /Admin/.test(await p.textContent('#acct')));
-  await p.click('#menu'); await p.waitForSelector('.admin-day', { timeout: 15000 });
+  await p.waitForSelector('button.admin-link:has-text("Replay any day")', { timeout: 15000 });
+  ok('an admin sees a red "Replay any day" button on the page', true);
+  await p.click('button.admin-link'); await p.waitForSelector('.admin-day', { timeout: 15000 });
   const states = await p.$$eval('.admin-day em', n => n.map(x => x.textContent));
   ok('the admin menu lists every expedition with past, today and upcoming', states.includes('Today') && states.includes('Upcoming'), states.join(','));
   await p.click('.admin-day:has(em.st-upcoming)'); await p.waitForFunction(() => /Admin #/.test(document.querySelector('#meta').textContent), null, { timeout: 15000 }).catch(() => {});

@@ -219,7 +219,7 @@
       h("p.lede", multi() ? `Today's expedition has ${stages.length} climbs: ${STAGE_NAMES.slice(0, stages.length).join(", then ")}. Each has three ice picks and six holds, and each is harder than the last.` : "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
       signpost(multi() ? `${STAGE_NAMES[stage]} · stage ${stage + 1} of ${stages.length}` : "Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
       h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); startPlay(); } }, started ? `Continue the climb · ${3 - sp().length} pick${3 - sp().length === 1 ? "" : "s"} left${multi() ? ` at ${STAGE_NAMES[stage]}` : ""}` : "Start climbing"),
-      h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), canReplay() ? [h("span", { style: "color:var(--faint)" }, "·"), h("button.link", { type: "button", onclick: openPractice }, "Practice")] : null, h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
+      h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), canReplay() ? [h("span", { style: "color:var(--faint)" }, "·"), h("button.link" + (isAdmin ? ".admin-link" : ""), { type: "button", onclick: openReplay }, isAdmin ? "Replay any day" : "Practice")] : null, h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", "One ranked expedition a day. No timer: take as long as you like.") : h("p.fine", "Practice climbs don't count towards rankings or streaks."));
   }
   function startPlay() {
@@ -377,7 +377,7 @@
       return { near, sols };
     });
     const dist = h("div"), friends = h("div"), share = h("div");
-    add(c, dist, friends, share, h("div.row", { style: "margin-top:14px" }, canReplay() ? h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs") : null, h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
+    add(c, dist, friends, share, h("div.row", { style: "margin-top:14px" }, canReplay() ? h("button.btn.ghost" + (isAdmin ? ".admin-btn" : ""), { type: "button", onclick: openReplay }, isAdmin ? "Replay any day" : "Practice climbs") : null, h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", nextIn()) : null);
     // Community (real finished expeditions only).
     let st = null;
@@ -485,6 +485,13 @@
   }
 
   // ---------- Practice (past days, never future ones) ----------
+  // Admins replay from the full list of expeditions in the menu; the offline copy keeps its practice list.
+  async function openReplay() {
+    if (!isAdmin) return openPractice();
+    await openMenu(); const box = $("#admin-box");
+    for (let i = 0; i < 40 && box && !box.querySelector(".admin-day"); i++) await new Promise(r => setTimeout(r, 100));
+    if (box) box.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
   async function openPractice() {
     const dlg = $("#menu-dlg"); dlg.textContent = "";
     add(dlg, h("h2", "Practice climbs"), h("p.rule", "Past expeditions, as many times as you like. They never count towards rankings or streaks, and future expeditions are never shown."));
@@ -598,10 +605,15 @@
       if (window.DeepleAccount) {
         DeepleAccount.button($("#acct")); DeepleAccount.ready();
         const checkAdmin = async () => { isAdmin = false; if (A.state === "in" || A.state === "new") { try { isAdmin = !!(await A.rpc("studio_whoami", {})).admin; } catch { isAdmin = false; } } };
-        await checkAdmin(); DeepleAccount.onChange(checkAdmin);
-        // Signing in during a visit: move this device's expedition to the account, then show the account's day.
+        await checkAdmin();
+        // Signing in during a visit: learn whether this is an admin first, move this device's expedition to the account,
+        // then show the account's day (so admin buttons appear without a reload).
         let was = A.signedIn;
-        DeepleAccount.onChange(async () => { if (A.signedIn !== was) { was = A.signedIn; if (A.signedIn) await rpc("ascent_claim", { p_player: playerId }).catch(() => {}); if (phase !== "play" || !busy) load(); } });
+        DeepleAccount.onChange(async () => {
+          const before = isAdmin; await checkAdmin();
+          if (A.signedIn !== was) { was = A.signedIn; if (A.signedIn) await rpc("ascent_claim", { p_player: playerId }).catch(() => {}); if (phase !== "play" || !busy) load(); }
+          else if (isAdmin !== before && !(phase === "play" && busy)) render();
+        });
       }
     } else { const b = $("#acct"); if (b) b.hidden = true; }
     track("open", {});

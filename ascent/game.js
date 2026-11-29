@@ -123,7 +123,9 @@
   let mode = "daily";             // "daily" (ranked, once) or "practice" (a past day, replayable, stored nowhere)
   let day = TODAY, puzzle = null, matcher = null, picks = [], done = false, practiceData = null, phase = "loading";
   let pending = null;
-  let isAdmin = false, adminRun = false;   // an admin replaying any day (unranked, stored nowhere)             // the recognised name waiting for "Swing"
+  let isAdmin = false, adminRun = false;
+  // Replaying a puzzle (practice climbs, admin runs) is for admins only; the private offline playtest is the owner's.
+  const canReplay = () => isAdmin || OFFLINE;   // an admin replaying any day (unranked, stored nowhere)             // the recognised name waiting for "Swing"
   // A day is one or more stages climbed in order (Base Camp, High Camp, Summit), three picks and six holds each.
   // Picks are numbered 1-9 across the day; stage s (0-based) uses picks 3s+1..3s+3.
   let stages = [], stage = 0;
@@ -174,7 +176,7 @@
     setMeta(); const c = card(); c.textContent = "";
     if (phase === "loading") { add(c, h("p.eyebrow", "Ascent"), h("p", "Packing the rope…")); return; }
     if (phase === "error") { add(c, h("p.eyebrow", "Ascent"), h("h1", "Can't reach the mountain"), h("p.rule", "Check your connection, then try again."), h("button.btn", { type: "button", onclick: load }, "Try again")); return; }
-    if (phase === "nopuzzle") { add(c, h("p.eyebrow", "Ascent"), h("h1", "No expedition today yet"), h("p.rule", day < 1 ? "Ascent opens soon. In the meantime, try a practice climb or Deeple Classic." : "Today's expedition isn't ready. Try a practice climb, or come back a little later."), h("div.row", h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic"))); return; }
+    if (phase === "nopuzzle") { add(c, h("p.eyebrow", "Ascent"), h("h1", "No expedition today yet"), h("p.rule", day < 1 ? "Ascent opens soon. In the meantime, try Deeple Classic." : "Today's expedition isn't ready. Come back a little later."), h("div.row", canReplay() ? h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice") : null, h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic"))); return; }
     if (phase === "intro") return renderIntro(c);
     if (phase === "play") return renderPlay(c);
     if (phase === "result") return renderResultShell(c);
@@ -217,7 +219,7 @@
       h("p.lede", multi() ? `Today's expedition has ${stages.length} climbs: ${STAGE_NAMES.slice(0, stages.length).join(", then ")}. Each has three ice picks and six holds, and each is harder than the last.` : "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
       signpost(multi() ? `${STAGE_NAMES[stage]} · stage ${stage + 1} of ${stages.length}` : "Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
       h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); startPlay(); } }, started ? `Continue the climb · ${3 - sp().length} pick${3 - sp().length === 1 ? "" : "s"} left${multi() ? ` at ${STAGE_NAMES[stage]}` : ""}` : "Start climbing"),
-      h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), h("span", { style: "color:var(--faint)" }, "·"), h("button.link", { type: "button", onclick: openPractice }, "Practice"), h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
+      h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), canReplay() ? [h("span", { style: "color:var(--faint)" }, "·"), h("button.link", { type: "button", onclick: openPractice }, "Practice")] : null, h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", "One ranked expedition a day. No timer: take as long as you like.") : h("p.fine", "Practice climbs don't count towards rankings or streaks."));
   }
   function startPlay() {
@@ -375,7 +377,7 @@
       return { near, sols };
     });
     const dist = h("div"), friends = h("div"), share = h("div");
-    add(c, dist, friends, share, h("div.row", { style: "margin-top:14px" }, h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs"), h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
+    add(c, dist, friends, share, h("div.row", { style: "margin-top:14px" }, canReplay() ? h("button.btn.ghost", { type: "button", onclick: openPractice }, "Practice climbs") : null, h("a.btn.ghost", { href: CLASSIC_URL }, "Deeple Classic")),
       mode === "daily" ? h("p.fine", nextIn()) : null);
     // Community (real finished expeditions only).
     let st = null;
@@ -494,6 +496,7 @@
     for (const d of days) add(list, h("button.leg", { type: "button", style: "text-align:left;color:inherit", onclick: () => { dlg.close(); startPractice(d.day); } }, h("div.t", h("b", `#${d.day} · ${d.category}`), h("span", "Climb"))));
   }
   async function startPractice(n, asAdmin) {
+    if (!canReplay()) return;
     try {
       const d = asAdmin ? await A.rpc("admin_ascent_day", { p_day: n }) : await api.practice(n); if (!d) throw new Error("none");
       adminRun = !!asAdmin; mode = "practice"; day = n; practiceData = d; picks = []; done = false;
@@ -602,7 +605,7 @@
       }
     } else { const b = $("#acct"); if (b) b.hidden = true; }
     track("open", {});
-    if (PARAMS.get("practice")) return startPractice(+PARAMS.get("practice"));
+    if (PARAMS.get("practice") && canReplay()) return startPractice(+PARAMS.get("practice"));
     await load();
     if (location.hash === "#stats") { history.replaceState(null, "", location.pathname + location.search); openMenu(); }
   }

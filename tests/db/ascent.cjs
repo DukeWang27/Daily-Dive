@@ -107,12 +107,15 @@ const W = require('../../tools/ascent/load.cjs')('rules.js', 'solver.js');
   ok('Claim: a guest expedition moves to the new account', (await rpc(newbie, 'ascent_claim', { p_player: G2 })) === 1 && (await rpc(newbie, 'ascent_progress', { p_day: 1, p_player: G2 })).done);
   ok('Claim: an account that already played keeps its own result (no double)', (await rpc(ann, 'ascent_claim', { p_player: G })) === 0);
 
-  // Practice: only days that have ended everywhere.
-  ok('Practice: an open day is not available', (await rpc(null, 'ascent_practice', { p_day: 1 })) === null && (await rpc(null, 'ascent_practice', { p_day: 2 })) === null);
+  // Practice (replaying a day) is for admins only, and only days that have ended everywhere.
+  const refused = async (who, fn, args) => { try { await rpc(who, fn, args); return false; } catch (e) { return true; } };
+  ok('Practice: a guest cannot replay a day', await refused(null, 'ascent_practice', { p_day: 1 }) && await refused(null, 'ascent_practice_days'));
+  ok('Practice: a signed-in player who is not an admin cannot replay a day', await refused(ann, 'ascent_practice', { p_day: 1 }) && await refused(ann, 'ascent_practice_days'));
+  ok('Practice: an open day is not available', (await rpc(dev, 'ascent_practice', { p_day: 1 })) === null && (await rpc(dev, 'ascent_practice', { p_day: 2 })) === null);
   await setDay(3);
-  const pr = await rpc(null, 'ascent_practice', { p_day: 1 });
-  ok('Practice: a past day is available, with masks', pr && Object.keys(pr.masks).length >= puzzle.answers.length);
-  { const oldest = (await admin(`select private.ascent_oldest_open_day() v`))[0].v; ok('Practice: the list never includes an open day (by the server clock)', (await rpc(null, 'ascent_practice_days')).every(x => x.day < oldest)); }
+  const pr = await rpc(dev, 'ascent_practice', { p_day: 1 });
+  ok('Practice: an admin can replay a past day, with masks', pr && Object.keys(pr.masks).length >= puzzle.answers.length);
+  { const oldest = (await admin(`select private.ascent_oldest_open_day() v`))[0].v; ok('Practice: the list never includes an open day (by the server clock)', (await rpc(dev, 'ascent_practice_days')).every(x => x.day < oldest)); }
   ok('Reveal: an ended day is open to everyone', !!(await rpc(null, 'ascent_reveal', { p_day: 1, p_player: 'nobody-111' })));
 
   // Disputes.

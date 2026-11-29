@@ -24,11 +24,11 @@
   --ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --pixel: "Pixelify Sans", var(--ui);
   --bg: #0d1b2e; --card: rgba(11, 23, 41, .86); --card-solid: #0f1f37; --line: rgba(200, 225, 255, .16);
   --text: #f1f6ff; --muted: #a8bad6; --faint: #7189ad;
-  --snow: #f4f8ff; --ice: #8fd3ff; --summit: #ffcf6b; --rope: #ff7a45; --good: #7fe0b5; --warn: #ffcf8a;
+  --snow: #f4f8ff; --ice: #8fd3ff; --summit: #cfefff; --rope: #ff7a45; --good: #7fe0b5; --warn: #ffcf8a;
   --r: 14px;
   /* Route card: trail-sign yellow, blaze red, paper white, night slate, scree grey; signage set in a condensed face. */
   --cond: "Barlow Condensed", "Arial Narrow", var(--ui);
-  --mist: #dfe6ee; --sign: #f2c230; --sign-ink: #15120a; --blaze: #d8342c; --paper: #f6f3ea; --slate: #0f1620; --stone: #8f9aab; --rule: rgba(246, 243, 234, .13);
+  --mist: #dfe6ee; --sign: #a9e4f5; --sign-ink: #0b1f33; --blaze: #d8342c; --paper: #f6f3ea; --slate: #0f1620; --stone: #8f9aab; --rule: rgba(246, 243, 234, .13);
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; }
@@ -105,13 +105,13 @@ button { cursor: pointer; }
 .pick .gain { font: 800 15px/1.1 var(--cond); color: var(--tc, var(--paper)); font-variant-numeric: tabular-nums; }
 .pick .gain em { font-style: normal; font-weight: 700; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-left: 4px; }
 .pick .empty { color: var(--stone); font-size: 12.5px; }
-.pick.next { background: rgba(242, 194, 48, .08); box-shadow: inset 0 -2px 0 var(--sign); }
+.pick.next { background: rgba(169, 228, 245, .08); box-shadow: inset 0 -2px 0 var(--sign); }
 .pick.next .n { color: var(--sign); }
 
 /* Entry */
 .entry { display: flex; gap: 8px; }
 .entry input { flex: 1; min-width: 0; height: 50px; border-radius: 4px; border: 1px solid rgba(246, 243, 234, .28); background: #0a1018; padding: 0 14px; font-size: 17px; color: var(--paper); }
-.entry input:focus { border-color: var(--sign); outline: none; box-shadow: 0 0 0 3px rgba(242, 194, 48, .25); }
+.entry input:focus { border-color: var(--sign); outline: none; box-shadow: 0 0 0 3px rgba(169, 228, 245, .25); }
 .entry input::placeholder { color: #6f7d90; }
 .btn { height: 50px; padding: 0 18px; border-radius: 4px; border: 0; background: var(--sign); color: var(--sign-ink); font: 800 17px/1 var(--cond); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .btn.swing { background: var(--blaze); color: #fff; }
@@ -149,7 +149,7 @@ button { cursor: pointer; }
 .results h2 small { font-size: .45em; color: var(--stone); margin-left: 4px; }
 .results .flag { font: 800 14px/1 var(--cond); letter-spacing: .14em; text-transform: uppercase; color: var(--sign-ink); background: var(--sign); padding: 6px 18px 6px 10px; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%); }
 .results h3 { margin: 20px 0 8px; font: 800 14px/1.2 var(--cond); letter-spacing: .16em; text-transform: uppercase; color: var(--sign); display: flex; align-items: center; gap: 10px; }
-.results h3::after { content: ""; flex: 1; height: 2px; background: rgba(242, 194, 48, .25); }
+.results h3::after { content: ""; flex: 1; height: 2px; background: rgba(169, 228, 245, .25); }
 .results .sub { margin: 0 0 4px; color: var(--mist); }
 .legs { display: grid; gap: 8px; }
 .leg { display: grid; grid-template-columns: 30px 1fr auto; gap: 6px 10px; align-items: start; padding: 11px 12px; border-radius: 6px; background: var(--tc, var(--sign)); color: var(--sign-ink); font-size: 14px; }
@@ -164,7 +164,7 @@ button { cursor: pointer; }
 .leg.slip li::before { box-shadow: inset 0 0 0 1.5px var(--mist); }
 .missed-list { margin: 0; padding: 10px 12px; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--paper); font-size: 14px; font-weight: 600; border-radius: 6px; border: 1.5px dashed rgba(255, 110, 100, .7); background: rgba(216, 52, 44, .1); }
 .missed-list li::before { content: "×"; display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 6px; vertical-align: -1px; border-radius: 3px; background: #e0463d; color: #fff; font: 800 12px/1 var(--ui); }
-.callout { padding: 11px 13px; border-radius: 6px; background: rgba(242, 194, 48, .14); border: 1.5px solid var(--sign); color: var(--paper); font-size: 15px; }
+.callout { padding: 11px 13px; border-radius: 6px; background: rgba(169, 228, 245, .14); border: 1.5px solid var(--sign); color: var(--paper); font-size: 15px; }
 .callout b { color: var(--sign); }
 
 /* Today's climbers: an altitude ladder of real results, summit at the top, one rung per possible altitude. */

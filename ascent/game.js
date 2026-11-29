@@ -352,11 +352,9 @@
   }
   function nextIn() { const now = new Date(), t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now; const hh = Math.floor(t / 36e5), mm = Math.floor(t % 36e5 / 6e4); return `The next expedition opens in ${hh} h ${mm} min.`; }
   function renderDist(box, st, mine) {
+    // Nothing until a day has enough real finished expeditions to say something; then the section appears.
+    if (!st || !st.n || st.n < MIN_STATS) return;
     add(box, h("h3", "Today's climbers"));
-    if (!st || !st.n || st.n < MIN_STATS) {
-      add(box, h("p.fine", OFFLINE || mode === "practice" ? "Community statistics appear in the daily expedition on the live site." : `Community statistics are still developing: ${st && st.n ? `${fmt(st.n)} finished expedition${st.n === 1 ? "" : "s"} so far` : "be one of the first to finish"}. They appear from ${MIN_STATS} finished expeditions.`));
-      return;
-    }
     const below = st.below_pct || 0, tied = st.tied_pct || 0, max = Math.max(...st.hist, 1);
     add(box, h("div.standing", h("b", `${Math.round(below)}%`), h("span", mine === 0 ? `of today's climbers also stayed at base camp.` : `You reached ${m(mine * 1000)} and outperformed ${Math.round(below)}% of today's players${tied > 0 ? ` (${Math.round(tied)}% reached the same height)` : ""}.`)));
     // One rung per altitude, summit at the top (drawn bottom-up, so the DOM runs 0 m to 6,000 m).

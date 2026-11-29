@@ -2,7 +2,7 @@
 //   sh tests/db/setup.sh && node tests/db/ascent.cjs && (node tests/gateway.cjs &) && node tests/ascent-ui.cjs
 // Online: a guest plays the daily expedition; typos and unknown names use no pick; a reload mid-expedition resumes
 // exactly where it was (the server holds the picks); finishing shows the route, the reveal and, below 20 finished
-// expeditions, an honest "still developing" note instead of statistics; with 20+ real rows, the histogram and percentile.
+// expeditions, no statistics section at all; with 20+ real rows, the histogram and percentile.
 // The ranked expedition can't be played twice. Layout is audited at phone and desktop sizes.
 const { chromium, serve, audit, VPS } = require('./lib.cjs');
 const R = []; let fails = 0;
@@ -43,7 +43,7 @@ const sql = (q, params) => fetch(`${GW}/__test/sql`, { method: 'POST', body: JSO
     const txt = await p.textContent('#card');
     ok(`${vp}: result 5,000 m with route, missed hold and a reveal`, /5,000 ?m/.test(txt) && /Missed/.test(txt) && /Contains the letter Z/.test(txt) && /Routes to the summit/.test(txt));
     ok(`${vp}: near miss names a replacement that would have reached the summit`, /would have reached the summit/.test(txt));
-    ok(`${vp}: under 20 finished expeditions, no invented statistics`, /still developing/.test(txt) && !(await p.$('.dist')));
+    ok(`${vp}: under 20 finished expeditions, no statistics section at all`, !/Today's climbers/i.test(txt) && !(await p.$('.dist')));
     ok(`${vp}: result layout`, (await audit(p, '.card')).length === 0, (await audit(p, '.card')).join('; '));
     await p.reload(); await p.waitForFunction(() => Ascent.state.phase === 'result');
     ok(`${vp}: the ranked expedition can't be replayed (reload shows the result)`, await p.evaluate(() => Ascent.state.done && Ascent.state.picks.length === 3));

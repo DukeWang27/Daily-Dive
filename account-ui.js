@@ -26,14 +26,18 @@
 .da-dlg .da-msg { min-height: 1.3em; margin: 10px 0 0; font-size: 14px; }
 .da-dlg .da-msg.bad { color: #ff9a90; } .da-dlg .da-msg.good { color: #7fe0b5; }
 .da-dlg .da-close { position: absolute; top: 10px; right: 12px; border: 0; background: none; color: #dfe6ee; font-size: 22px; line-height: 1; cursor: pointer; }
-.da-dlg { position: relative; }`;
+.da-dlg { position: relative; }
+.da-admin { display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 3px; background: #d9443a; color: #fff; font: 800 10px/1.2 Inter, system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; vertical-align: 2px; }`;
   const style = document.createElement("style"); style.textContent = css; document.head.append(style);
   const h = (tag, attrs, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue; if (k.startsWith("on")) n[k] = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v === true ? "" : v); } n.append(...kids.flat().filter(k => k != null && k !== false && k !== "")); return n; };
-  let dlg = null, starting = null, view = "in";
+  let dlg = null, starting = null, view = "in", admin = false;
+  // Whether the signed-in account is a Deeple admin (checked on the server: private.admins).
+  async function checkAdmin() { admin = false; if (A && (A.state === "in" || A.state === "new")) { try { admin = !!(await A.rpc("studio_whoami", {})).admin; } catch { admin = false; } } listeners.forEach(f => f()); }
   const listeners = [];
   function ready() {
     if (!starting) starting = (A ? A.init(BACKEND).catch(() => false) : Promise.resolve(false)).then(() => {
-      if (A) A.onChange(() => listeners.forEach(f => f()));
+      if (A) A.onChange(() => { listeners.forEach(f => f()); checkAdmin(); });
+      checkAdmin();
       // Arriving from an email link: a password reset asks for the new password; a confirmed sign-up says welcome.
       if (A && A.recovery) open("recover-set");
       else if (A && A.takeArrival && A.takeArrival() === "signup") open("welcome");
@@ -81,16 +85,17 @@
         h("form", { onsubmit: e => { e.preventDefault(); busy(go, async () => { await A.claim(dlg.querySelector("#da-user").value.trim()); open("account"); }); } }, ...field("da-user", "Username", "text", "nickname"), go), msg);
     } else {
       const go = h("button", { class: "da-go", type: "button", onclick: () => busy(go, async () => { await A.signOut(); dlg.close(); }) }, "Sign out");
-      dlg.append(close, h("h2", {}, `Signed in as ${A.profile ? A.profile.username : A.email}`), h("p", {}, "Your Ascent expeditions, streaks and achievements are saved to your account."),
-        h("div", { class: "da-links", style: "justify-content:flex-start;gap:18px;margin:0 0 4px" }, h("a", { class: "da-link", href: "/classic#friends" }, "Friends"), h("a", { class: "da-link", href: "/classic#log" }, "Profile and dive log")), go, msg);
+      dlg.append(close, h("h2", {}, `Signed in as ${A.profile ? A.profile.username : A.email}`, admin ? h("span", { class: "da-admin" }, "Admin") : null), h("p", {}, admin ? "You are a Deeple admin: play any expedition, past or upcoming, from the Ascent menu, and edit puzzles in Studio." : "Your Ascent expeditions, streaks and achievements are saved to your account."),
+        h("div", { class: "da-links", style: "justify-content:flex-start;gap:18px;margin:0 0 4px" }, h("a", { class: "da-link", href: "/classic#friends" }, "Friends"), h("a", { class: "da-link", href: "/classic#log" }, "Profile and dive log"), admin ? h("a", { class: "da-link", href: "/studio", style: "color:#ff8a7e" }, "Studio") : null), go, msg);
     }
     const first = dlg.querySelector("input"); if (first) setTimeout(() => first.focus(), 30);
   }
   // Keep a header element showing "Sign in" or the player's name.
   function button(el) {
-    const paintBtn = () => { el.textContent = A && A.state === "in" && A.profile ? A.profile.username : A && A.state === "new" ? "Choose a username" : "Sign in"; };
+    const paintBtn = () => { el.textContent = A && A.state === "in" && A.profile ? A.profile.username : A && A.state === "new" ? "Choose a username" : "Sign in";
+      if (admin && A && A.state === "in") { el.append(h("span", { class: "da-admin" }, "Admin")); el.style.borderColor = "rgba(255, 107, 94, .7)"; } else el.style.borderColor = ""; };
     el.onclick = e => { e.preventDefault(); ready().then(() => open()); };
     listeners.push(paintBtn); paintBtn(); ready().then(paintBtn);
   }
-  window.DeepleAccount = { ready, open, button, onChange: f => listeners.push(f) };
+  window.DeepleAccount = { ready, open, button, onChange: f => listeners.push(f), get isAdmin() { return admin; } };
 })();

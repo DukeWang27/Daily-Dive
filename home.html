@@ -208,7 +208,7 @@ footer a { color: var(--muted); }
   if (day >= 1) {
     label.textContent = `Daily expedition #${String(day).padStart(3, "0")}`;
     const s = read("day:" + day);
-    if (s && s.done) { const holds = s.picks.reduce((t, p) => t | p.mask, 0); let n = 0; for (let m = holds; m; m &= m - 1) n++; alt = n * 1000; status.innerHTML = ""; status.append("Today: ", Object.assign(document.createElement("b"), { textContent: n === 6 ? "summit reached" : `${(n * 1000).toLocaleString("en-US")} m` }), ". See how everyone else climbed."); play.textContent = "See today's results"; }
+    if (s && s.done) { const holds = s.picks.reduce((t, p) => t | p.mask, 0); let n = 0; for (let m = holds; m; m &= m - 1) n++; const max = s.max || 6000, real = s.alt != null ? s.alt : n * 1000, top = real >= max; alt = Math.round(real * 6000 / max); status.innerHTML = ""; status.append("Today: ", Object.assign(document.createElement("b"), { textContent: top ? "summit reached" : `${real.toLocaleString("en-US")} m` }), ". See how everyone else climbed."); play.textContent = "See today's results"; }
     else if (s && s.picks && s.picks.length) { play.textContent = `Continue the climb · ${3 - s.picks.length} pick${s.picks.length === 2 ? "" : "s"} left`; }
   } else { label.textContent = "Coming soon"; play.textContent = "See how it works"; status.textContent = `The first expedition opens in ${1 - day} day${1 - day === 1 ? "" : "s"}. Practice climbs open the day after.`; }
   // The mountain itself, behind the words: still if the player prefers less motion.

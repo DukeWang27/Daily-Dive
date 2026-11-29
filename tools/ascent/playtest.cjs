@@ -48,7 +48,7 @@ const ptJs = `
   const bar = el("div", { class: "pt", role: "region", "aria-label": "Playtest" }, "Playtest",
     el("button", { type: "button", "aria-label": "Previous expedition", onclick: () => i > 0 && set(days[i - 1].day) }, "‹"), sel,
     el("button", { type: "button", "aria-label": "Next expedition", onclick: () => i < days.length - 1 && set(days[i + 1].day) }, "›"),
-    el("button", { type: "button", onclick: () => { if (confirm("Replay expedition #" + cur + " from the start?")) { try { localStorage.removeItem("deeple:ascent:day:" + cur); } catch (e) {} location.reload(); } } }, "Replay"),
+    el("button", { type: "button", onclick: e => { const b = e.currentTarget; if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to replay"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Replay"; }, 3000); return; } try { localStorage.removeItem("deeple:ascent:day:" + cur); } catch (e2) {} location.reload(); } }, "Replay"),
     el("button", { type: "button", onclick: rate }, "Rate"));
   document.body.append(bar);
   let db = null, uid = "device";
@@ -72,7 +72,7 @@ const ptJs = `
 let html = fs.readFileSync(path.join(ROOT, 'ascent.html'), 'utf8');
 html = html.replace('<script src="account.js"></script>\n', '');                      // offline: no accounts
 html = html.replace('<script src="ascent/rules.js"></script>', bar + '\n<script src="ascent/rules.js"></script>');
-html = html.replace('</head>', ptCss + '\n</head>');
+html = html.replace('</head>', ptCss + '\n</head>').replace(/<title>[^<]*<\/title>/, '<title>Ascent Playtest</title>');
 html = html.replace(/<\/body>/, ptJs + '\n</body>');
 html = html.replace(/href="index\.html[^"]*"/g, 'href="home.html"');
 fs.writeFileSync(path.join(OUT, 'index.html'), html);

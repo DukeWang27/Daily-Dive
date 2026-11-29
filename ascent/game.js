@@ -514,7 +514,7 @@
       dlg.textContent = "";
       const heldNow = TUT.steps.slice(0, k + 1).reduce((t, s) => t | s.mask, 0);
       add(dlg, h("h2#tut-title", k < 0 ? "How to play Ascent" : k < 3 ? `Pick ${k + 1}: ${TUT.steps[k].name}` : "That's it"),
-        k < 0 ? h("p.rule", "Each day: a category and six conditions (holds). You have three ice picks: three answers. An answer can meet several holds at once; each hold counts once. Every new hold is +1,000 m. All six is the summit.") : null,
+        k < 0 ? h("p.rule", "Each expedition has up to three stages: Base Camp, High Camp and the Summit, each harder than the last. Every stage gives you a category and six conditions (holds), and three ice picks: three answers. An answer can meet several holds at once; each hold counts once. Every new hold is +1,000 m. All six is the summit.") : null,
         h("p.eyebrow", `Example · ${TUT.cat}`),
         h("ul.tut-holds", TUT.conds.map((c, i) => h(`li${heldNow >> i & 1 ? ".on" : ""}`, { "aria-label": `${c}: ${heldNow >> i & 1 ? "secured" : "open"}` }, h("i"), c))),
         h("p", { style: "min-height:3em" }, k < 0 ? "Watch a perfect climb:" : k < 3 ? TUT.steps[k].text : "Typing only checks the name. A pick is committed when you swing, and you see what it meets only then. Typos and unknown answers never use a pick; an answer that meets nothing new does."),

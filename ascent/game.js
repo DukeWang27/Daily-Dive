@@ -70,7 +70,7 @@
       return { slot, answer_id: x[0], name: x[1], mask: x[2], fresh, gain: R.bits(fresh) * R.PER_HOLD, held: held | x[2], done: slot === 3 || (held | x[2]) === 63 };
     },
     async stats() { return null; },     // no community here: nobody else plays an offline copy
-    async reveal(n) { const d = await offlineDay(n); return d && { solutions: d.solutions, answers: d.puzzle.names.filter(x => x.name === x.canon).map(x => [x.answer_id, x.name, d.masks[x.name][2]]), popular: [], combos: [] }; },
+    async reveal(n) { const d = await offlineDay(n); return d && { solutions: d.solutions, answers: unpack(d.puzzle).names.filter(x => x.name === x.canon).map(x => [x.answer_id, x.name, d.masks[x.name][2]]), popular: [], combos: [] }; },
     async practice(n) { const d = await offlineDay(n); return d; },
     async practiceDays() { return []; },
   } : {
@@ -113,13 +113,15 @@
   const altitude = () => R.bits(held()) * R.PER_HOLD;
   const saveLocal = () => { if (mode === "daily") store.set("day:" + day, { picks, done, at: Date.now(), category: puzzle && puzzle.category }); };
 
+  // Names arrive compact ([answer_id, name, canonical name if different]); older days may use objects.
+  const unpack = pz => { pz.names = (pz.names || []).map(x => Array.isArray(x) ? { answer_id: x[0], name: x[1], canon: x[2] || x[1] } : x); return pz; };
   // ---------- Loading a day ----------
   async function load() {
     phase = "loading"; render();
     try {
       const d = await api.day(day);
       if (!d || !d.puzzle) { phase = "nopuzzle"; return render(); }
-      puzzle = d.puzzle; matcher = Match.create(puzzle.names);
+      puzzle = unpack(d.puzzle); matcher = Match.create(puzzle.names);
       const pr = await api.progress(day).catch(() => store.get("day:" + day, null) || { picks: [] });
       picks = (pr.picks || []).map(p => ({ answer_id: p.answer_id, name: p.name, mask: p.mask, gain: p.gain }));
       done = !!pr.done || picks.length >= 3 || held() === 63;
@@ -409,7 +411,7 @@
   async function startPractice(n) {
     try {
       const d = await api.practice(n); if (!d) throw new Error("none");
-      mode = "practice"; day = n; practiceData = d; puzzle = d.puzzle; matcher = Match.create(puzzle.names); picks = []; done = false;
+      mode = "practice"; day = n; practiceData = d; puzzle = unpack(d.puzzle); matcher = Match.create(puzzle.names); picks = []; done = false;
       if (scene.setRoute) scene.setRoute([]); scene.setAltitude(0, { instant: true, summit: false }); gauge(0); track("practice", { day: n });
       phase = "intro"; render();
     } catch { toast("That practice climb isn't available."); }

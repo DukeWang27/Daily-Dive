@@ -72,7 +72,7 @@ const FULL = (1 << R.HOLDS) - 1;
   function publishable(p) {
     const order = p.answers.map((a, i) => ({ a, i })).sort((x, y) => (x.a.pop || 2) - (y.a.pop || 2) || String(x.a.name).localeCompare(String(y.a.name)));
     const names = [], pub = [];
-    order.forEach(({ a }, k) => { const id = k + 1; for (const n of [a.name, ...(a.aliases || [])]) { names.push({ answer_id: id, name: n, canon: a.name, mask: R.mask(p, a, n) }); pub.push({ answer_id: id, name: n, canon: a.name }); } });
+    order.forEach(({ a }, k) => { const id = k + 1; for (const n of [a.name, ...(a.aliases || [])]) { names.push({ answer_id: id, name: n, canon: a.name, mask: R.mask(p, a, n) }); pub.push(n === a.name ? [id, n] : [id, n, a.name]); /* compact: [answer_id, name, canonical name if different] */ } });
     const r = analyse(p);
     return {
       public: { category: p.category, category_rule: p.category_rule || "", conditions: p.conditions.map(c => ({ text: R.conditionText(c) })), names: pub, title: p.title || p.category },

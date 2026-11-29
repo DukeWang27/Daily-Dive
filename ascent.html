@@ -50,6 +50,8 @@ button { cursor: pointer; }
 .brand b { font-family: var(--pixel); font-size: 20px; letter-spacing: .02em; }
 .brand span { font-size: 12px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--ice); }
 .top .meta { margin-left: auto; white-space: nowrap; text-shadow: 0 1px 3px rgba(0, 0, 0, .7), 0 0 8px rgba(0, 0, 0, .45); font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .06em; }
+.acct-chip { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid rgba(169, 228, 245, .45); background: rgba(8, 16, 30, .55); color: #eaf6fc; font: 700 13px/1 var(--ui); white-space: nowrap; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; }
+.acct-chip:hover { background: rgba(169, 228, 245, .18); }
 .icon-btn { width: 38px; height: 38px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
 .icon-btn svg { width: 20px; height: 20px; }
 .icon-btn:hover { background: rgba(255, 255, 255, .16); }
@@ -220,6 +222,7 @@ dialog h2 { margin: 0 0 8px; font-size: 20px; }
 <header class="top">
   <a class="brand" href="./" aria-label="Deeple home"><b>Deeple</b><span>Ascent</span></a>
   <span class="meta" id="meta"></span>
+  <button class="acct-chip" id="acct" type="button">Sign in</button>
   <button class="icon-btn" id="help" type="button" aria-label="How to play"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.2" fill="currentColor"/></svg></button>
   <button class="icon-btn" id="mute" type="button" aria-label="Sound off" aria-pressed="false"></button>
   <button class="icon-btn" id="menu" type="button" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -239,6 +242,7 @@ dialog h2 { margin: 0 0 8px; font-size: 20px; }
 <script src="ascent/climber.js"></script>
 <script src="ascent/mountain.js"></script>
 <script src="account.js"></script>
+<script src="account-ui.js"></script>
 <script src="ascent/game.js"></script>
 </body>
 </html>

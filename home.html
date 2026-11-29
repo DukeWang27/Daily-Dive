@@ -32,6 +32,8 @@ a { color: inherit; }
 .nav { display: flex; gap: 4px; margin-left: auto; overflow-x: auto; scrollbar-width: none; }
 .nav a { text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 600; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
 .nav a:hover, .nav a[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, .07); }
+.nav .acct { margin-left: 6px; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid rgba(169, 228, 245, .45); background: transparent; color: var(--text); font: 700 14px/1 var(--ui); white-space: nowrap; cursor: pointer; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+.nav .acct:hover { background: rgba(169, 228, 245, .15); }
 main { max-width: 1160px; margin: 0 auto; padding: 22px 16px 60px; }
 /* Ascent */
 .ascent { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); min-height: 520px; border-radius: 22px; overflow: hidden; background: linear-gradient(180deg, #17345e, #4f78ad 70%, #a9c6e6); border: 1px solid var(--line); }
@@ -81,9 +83,7 @@ footer a { color: var(--muted); }
     <a href="./" aria-current="page">Home</a>
     <a href="#games">Games</a>
     <a href="#rankings">Rankings</a>
-    <a href="index.html#friends">Friends</a>
-    <a href="index.html#log">Profile</a>
-    <a href="index.html#settings">Settings</a>
+    <button type="button" class="acct" id="acct">Sign in</button>
   </nav>
 </header>
 <main>
@@ -124,8 +124,12 @@ footer a { color: var(--muted); }
 // Links made before this page existed point at "/" with Deeple Classic's address: sign-in and password emails
 // (#access_token=..., #type=recovery, #error=...), race invites (#race/CODE) and Classic's own pages (#friends, ...).
 // Send them on to Classic, unchanged, before anything else runs.
-(function () { const h = location.hash; if (h && /^#(access_token|refresh_token|type=|error|race|log|journal|friends|ranks|settings|account|u\/|dive|vs|howto)/.test(h)) location.replace("index.html" + location.search + h); })();
+(function () { const h = location.hash; if (h && /^#(race|log|journal|friends|ranks|settings|account|u\/|dive|vs|howto)/.test(h)) location.replace("index.html" + location.search + h); })();
 </script>
+<script>(function () { const q = new URLSearchParams(location.search); if (q.get("api") && q.get("key")) window.DEEPLE_BACKEND = { url: q.get("api"), anonKey: q.get("key"), providers: [] }; })();</script>
+<script src="account.js"></script>
+<script src="account-ui.js"></script>
+<script>DeepleAccount.button(document.getElementById("acct"));</script>
 <script src="ascent/climber.js"></script>
 <script src="ascent/mountain.js"></script>
 <script>

@@ -30,7 +30,7 @@
     { rarity: "Common", name: "Foothold", color: "#dbe4ee", note: "1 new hold" },
     { rarity: "Rare", name: "Anchor", color: "#5ec8ff", note: "2 holds in one swing" },
     { rarity: "Epic", name: "Ridge Run", color: "#ff7eb0", note: "3 holds in one swing" },
-    { rarity: "Legendary", name: "Summit Strike", color: "#ffc83d", note: "4+ holds in one swing" },
+    { rarity: "Legendary", name: "Summit Strike", color: "#7cf0c0", note: "4+ holds in one swing" },
   ];
   const tierOf = gain => TIERS[Math.min(4, Math.round((gain || 0) / 1000))];
 

@@ -7,7 +7,7 @@
 <meta name="description" content="Deeple: daily puzzle games. Ascent, the climbing puzzle: three answers, six conditions, one summit. And Deeple Classic: find the answers nobody else gives.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Deeple: daily puzzle games">
-<meta property="og:description" content="Ascent: three ice picks, six holds, one summit. Deeple Classic: three guesses, how deep can you go?">
+<meta property="og:description" content="Ascent: three camps, one minute each, one summit. Deeple Classic: three guesses, how deep can you go?">
 <meta property="og:image" content="https://www.deeplegame.com/og/deeple.png">
 <meta property="og:url" content="https://www.deeplegame.com/">
 <link rel="canonical" href="https://www.deeplegame.com/">
@@ -162,9 +162,9 @@ footer a { color: var(--muted); }
     <div class="copy">
       <p class="eyebrow" id="ascent-day">Daily expedition</p>
       <h1 id="ascent-title">Ascent</h1>
-      <p class="tag">Three climbs. Nine picks. <span>One summit.</span></p>
+      <p class="tag">Three camps. One minute each. <span>One summit.</span></p>
       <p class="how">Each day is an expedition in three stages: Base Camp, High Camp and the Summit. Each stage gives you a category and six conditions; choose three answers that together meet all six. One answer can meet several at once, and every condition you secure takes you higher.</p>
-      <ul class="rules" aria-label="The rules in short"><li><b>3</b><span>Stages</span></li><li><b>9</b><span>Picks</span></li><li><b>6</b><span>Holds</span></li><li><b>0</b><span>Timers</span></li></ul>
+      <ul class="rules" aria-label="The rules in short"><li><b>3</b><span>Camps</span></li><li><b>60s</b><span>Each</span></li><li><b>6</b><span>Holds</span></li><li><b>∞</b><span>Answers</span></li></ul>
       <div><a class="cta" id="ascent-play" href="ascent.html">Start today's climb</a></div>
       <p class="status" id="ascent-status"></p>
     </div>
@@ -215,7 +215,7 @@ footer a { color: var(--muted); }
     label.textContent = `Daily expedition #${String(day).padStart(3, "0")}`; label.append(Object.assign(document.createElement("span"), { className: "daily-note", textContent: " · new every day" }));
     const s = read("day:" + day);
     if (s && s.done) { const holds = s.picks.reduce((t, p) => t | p.mask, 0); let n = 0; for (let m = holds; m; m &= m - 1) n++; const max = s.max || 6000, real = s.alt != null ? s.alt : n * 1000, top = real >= max; alt = Math.round(real * 6000 / max); status.innerHTML = ""; status.append("Today: ", Object.assign(document.createElement("b"), { textContent: top ? "summit reached" : `${real.toLocaleString("en-US")} m` }), ". See how everyone else climbed."); play.textContent = "See today's results"; }
-    else if (s && s.picks && s.picks.length) { play.textContent = `Continue the climb · ${3 - s.picks.length} pick${s.picks.length === 2 ? "" : "s"} left`; }
+    else if (s && s.picks && s.picks.length) { play.textContent = "Continue the climb"; }
   } else { label.textContent = "Coming soon"; play.textContent = "See how it works"; status.textContent = `The first expedition opens in ${1 - day} day${1 - day === 1 ? "" : "s"}. Practice climbs open the day after.`; }
   // The mountain itself, behind the words: still if the player prefers less motion.
   const cv = document.getElementById("hero");

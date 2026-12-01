@@ -190,6 +190,27 @@ button { cursor: pointer; }
 .friend { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 14px; color: var(--mist); }
 
 /* Admin: a red role, every expedition playable as an unranked run */
+/* Timed camps */
+.timer { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.timer .tbar { flex: 1; height: 10px; border-radius: 6px; background: rgba(246, 243, 234, .1); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(246, 243, 234, .14); }
+.timer .tbar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #5ec8ff, #a9e4f5); border-radius: 6px; transition: width .2s linear; }
+.timer b { font: 700 26px/1 'Pixelify Sans', var(--cond); color: var(--summit); min-width: 3.2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.timer.low .tbar i { background: linear-gradient(90deg, #ff5a4e, #ff9a6b); }
+.timer.low b { color: #ff8a7a; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+.rule.small { font-size: 13px; margin: 6px 0 8px; }
+.found { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; min-height: 0; }
+.chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 13px; font-weight: 700; color: var(--sign-ink); background: var(--tc, var(--sign)); animation: pop .35s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+.leave { margin-top: 8px; font-size: 13px; color: var(--muted) !important; }
+.leave[data-armed] { color: var(--warn) !important; font-weight: 700; }
+.shake { animation: shake .35s; }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.banked { margin: 8px 0 0; font-weight: 700; color: var(--good); } .banked.none { color: var(--muted); font-weight: 600; }
+ul.examples { list-style: none; margin: 0 0 10px; padding: 0; }
+ul.examples li { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+ul.examples li span { color: var(--mist); } ul.examples li b { color: var(--summit); }
+@media (prefers-reduced-motion: reduce) { .chip, .timer.low b { animation: none; } }
 .admin-link { color: #ff6b5e !important; font-weight: 700; }
 .btn.admin-btn { color: #ffb3ab; border-color: rgba(255,107,94,.55); background: rgba(255,107,94,.1); }
 .btn.admin-btn:hover { background: rgba(255,107,94,.18); }

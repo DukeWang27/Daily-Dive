@@ -69,10 +69,17 @@ const FULL = (1 << R.HOLDS) - 1;
   // What a scheduled day needs, from a puzzle: the public part the game is sent (category, rule, condition wording and
   // every name it can recognise, numbered most familiar first, with no masks), every name with its mask (kept on the
   // server, revealed one committed pick at a time), and the verified solutions for the reveal.
+  // A bare word people use for more than one answer ("Hockey" is ice hockey to many players and field hockey to
+  // others): it gets credit for every reading, judged on the facts of each reading and the letters of the word typed.
+  const AMBIGUOUS = { hockey: ["Ice hockey", "Field hockey"], congo: ["Democratic Republic of the Congo", "Republic of the Congo"], climbing: ["Sport climbing", "Rock climbing"] };
+  function ambiguous(p, n) {
+    const readings = AMBIGUOUS[String(n).toLowerCase()]; if (!readings) return 0;
+    return readings.reduce((t, c) => { const o = p.answers.find(x => x.name === c); return o ? t | R.mask(p, o, n) : t; }, 0);
+  }
   function publishable(p) {
     const order = p.answers.map((a, i) => ({ a, i })).sort((x, y) => (x.a.pop || 2) - (y.a.pop || 2) || String(x.a.name).localeCompare(String(y.a.name)));
     const names = [], pub = [];
-    order.forEach(({ a }, k) => { const id = k + 1; for (const n of [a.name, ...(a.aliases || [])]) { names.push({ answer_id: id, name: n, canon: a.name, mask: R.mask(p, a, n) }); pub.push(n === a.name ? [id, n] : [id, n, a.name]); /* compact: [answer_id, name, canonical name if different] */ } });
+    order.forEach(({ a }, k) => { const id = k + 1; for (const n of [a.name, ...(a.aliases || [])]) { names.push({ answer_id: id, name: n, canon: a.name, mask: R.mask(p, a, n) | ambiguous(p, n) }); pub.push(n === a.name ? [id, n] : [id, n, a.name]); /* compact: [answer_id, name, canonical name if different] */ } });
     const r = analyse(p);
     return {
       public: { category: p.category, category_rule: p.category_rule || "", conditions: p.conditions.map(c => ({ text: R.conditionText(c) })), names: pub, title: p.title || p.category },

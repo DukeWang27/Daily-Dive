@@ -131,7 +131,8 @@
   let stages = [], stage = 0;
   const STAGE_NAMES = ["Base Camp", "High Camp", "Summit"];
   const stageOf = slot => Math.floor((slot - 1) / 3);
-  const sp = (s = stage) => picks.filter(p => stageOf(p.slot) === s);
+  const stOf = p => p.st != null ? p.st : stageOf(p.slot);
+  const sp = (s = stage) => picks.filter(p => stOf(p) === s);
   const heldOf = s => sp(s).reduce((t, p) => t | p.mask, 0);
   const held = () => heldOf(stage);
   const perHold = () => stages.length > 1 ? 500 : 1000;
@@ -142,6 +143,21 @@
   const nextSlot = () => { for (let k = 0; k < stages.length; k++) if (!stageOver(k)) return k * 3 + sp(k).length + 1; return null; };
   const setStage = k => { stage = k; puzzle = stages[k].puzzle; matcher = stages[k].matcher; };
   const multi = () => stages.length > 1;
+  // Timed days (supabase/0020): a clock per camp (60 s), any number of answers, seconds left carry over to the next camp.
+  // The server keeps the clock; this copy only shows it (practice and admin runs keep it here).
+  let timed = false, STAGE_MS = 60000, timeLeftFinal = null;
+  let clock = { running: -1, deadline: 0, banks: [], ran: [] };
+  let tickT = null, chain = Promise.resolve(), climbQ = Promise.resolve(), tried = new Set(), leaving = false;
+  const resetTimed = () => { stopTick(); clock = { running: -1, deadline: 0, banks: [], ran: [] }; chain = Promise.resolve(); climbQ = Promise.resolve(); tried = new Set(); leaving = false; timeLeftFinal = null; };
+  const msLeft = () => Math.max(0, clock.deadline - Date.now());
+  const budgetOf = k => STAGE_MS + (k > 0 ? clock.banks[k - 1] || 0 : 0);
+  const clockText = ms => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+  const secs = ms => Math.round((ms || 0) / 1000);
+  const shortCond = t => String(t).replace(/\s*\([^)]*\)/g, "").trim();
+  function applyClock(ck) {
+    if (!ck) return; clock.running = -1;
+    for (const x of ck.stages || []) { const k = x.stage - 1; if (x.ended) { clock.banks[k] = x.bank_ms || 0; clock.ran[k] = !x.bank_ms; } else if (x.left_ms != null) { clock.running = k; clock.deadline = Date.now() + x.left_ms; } }
+  }
   const saveLocal = () => { if (mode === "daily") store.set("day:" + day, { picks, done, at: Date.now(), category: stages.map(x => x.puzzle.category).join(" · "), alt: altitude(), max: maxAlt() }); };
 
   // Names arrive compact ([answer_id, name, canonical name if different]); older days may use objects.
@@ -153,15 +169,26 @@
       const d = await api.day(day);
       if (!d || !(d.puzzle || (d.stages && d.stages.length))) { phase = "nopuzzle"; return render(); }
       stages = (d.stages && d.stages.length ? d.stages : [{ puzzle: d.puzzle }]).map(x => { const pz = unpack(x.puzzle); return { puzzle: pz, matcher: Match.create(pz.names) }; });
+      resetTimed(); timed = !!d.timed; STAGE_MS = d.stage_ms || 60000;
       const pr = await api.progress(day).catch(() => store.get("day:" + day, null) || { picks: [] });
-      picks = (pr.picks || []).map((p, i) => ({ slot: p.slot || i + 1, answer_id: p.answer_id, name: p.name, mask: p.mask, gain: p.gain }));
-      const ns = nextSlot(); done = !!pr.done || ns === null;
-      setStage(ns === null ? stages.length - 1 : stageOf(ns));
+      picks = (pr.picks || []).map((p, i) => ({ slot: p.slot || i + 1, st: p.stage ? p.stage - 1 : p.st, answer_id: p.answer_id, name: p.name, mask: p.mask, gain: p.gain }));
+      let between = false;
+      if (timed) {
+        const ck = pr.clock || { stage: 1, stages: [] }; applyClock(ck); timeLeftFinal = pr.time_left_ms;
+        done = !!pr.done || ck.stage == null;
+        const cur = done ? stages.length - 1 : ck.stage - 1;
+        // A finished camp whose next one hasn't started: show the camp's result and the next climb.
+        between = !done && cur > 0 && !(ck.stages || []).some(x => x.stage === ck.stage);
+        setStage(between ? cur - 1 : cur);
+      } else {
+        const ns = nextSlot(); done = !!pr.done || ns === null;
+        setStage(ns === null ? stages.length - 1 : stageOf(ns));
+      }
       saveLocal();
       const total = Math.round(altitude() / perHold());
       if (scene.setRoute) scene.setRoute(Array.from({ length: total }, (_, i) => sceneAlt(i * perHold())));
       scene.setAltitude(sceneAlt(altitude()), { instant: true, summit: done && altitude() === maxAlt() }); gauge(altitude());
-      phase = done ? "result" : "intro"; render();
+      phase = done ? "result" : between ? "stage" : "intro"; render();
       if (done) showResult();
       else if (!store.get("tutorial-seen", false) && !TEST) openTutorial();
     } catch (e) { phase = "error"; render(e); }
@@ -180,7 +207,7 @@
     if (phase === "intro") return renderIntro(c);
     if (phase === "play") return renderPlay(c);
     if (phase === "result") return renderResultShell(c);
-    if (phase === "stage") return stageClear();
+    if (phase === "stage") return timed ? stageClearTimed() : stageClear();
   }
   function holdsList(final) {
     const list = h("ul.holds", { "aria-label": "The six conditions" });
@@ -188,8 +215,8 @@
     puzzle.conditions.forEach((cond, i) => {
       const by = mine.findIndex((p, k) => (p.mask & ~mine.slice(0, k).reduce((t, q) => t | q.mask, 0)) >> i & 1);
       const got = by >= 0;
-      const li = h(`li.hold${got ? ".got" : final ? ".missed" : ""}`, { "data-i": i, "aria-label": `${cond.text}: ${got ? `secured by pick ${by + 1}` : final ? "missed" : "open"}` },
-        h("span.mk", got ? String(by + 1) : ""), h("span", cond.text));
+      const li = h(`li.hold${got ? ".got" : final ? ".missed" : ""}`, { "data-i": i, title: timed ? cond.text : null, "aria-label": `${cond.text}: ${got ? (timed ? "taken" : `secured by pick ${by + 1}`) : final ? "missed" : "open"}` },
+        h("span.mk", got ? (timed ? "✓" : String(by + 1)) : ""), h("span", timed && !final ? shortCond(cond.text) : cond.text));
       if (got) li.style.setProperty("--tc", tierOf(mine[by].gain).color);
       add(list, li);
     });
@@ -216,11 +243,12 @@
     c.classList.add("intro");
     add(c, h("p.eyebrow", mode === "practice" ? `${adminRun ? "Admin run" : "Practice climb"} · expedition #${day}` : `Daily expedition #${String(day).padStart(3, "0")}`),
       h("p.title", "Ascent"),
-      h("p.lede", multi() ? `Today's expedition has ${stages.length} climbs: ${STAGE_NAMES.slice(0, stages.length).join(", then ")}. Each has three ice picks and six holds, and each is harder than the last.` : "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
+      h("p.lede", timed ? `${stages.length > 1 ? `${stages.length} camps` : "One climb"}, one minute each. Name anything that fits a hold, as many answers as you like. One clever answer can grab several holds at once, and seconds you save carry up the mountain.` : multi() ? `Today's expedition has ${stages.length} climbs: ${STAGE_NAMES.slice(0, stages.length).join(", then ")}. Each has three ice picks and six holds, and each is harder than the last.` : "Three ice picks. Six holds. One summit. Pick three answers that together meet all six conditions."),
       signpost(multi() ? `${STAGE_NAMES[stage]} · stage ${stage + 1} of ${stages.length}` : "Today's route"), puzzle.category_rule ? h("p.rule", puzzle.category_rule) : null,
+      timed ? h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); beginCamp(); } }, clock.running === stage ? `Continue · ${clockText(msLeft())} left` : `Start climbing · ${clockText(budgetOf(stage))}`) :
       h("button.btn.wide", { type: "button", id: "start", onclick: () => { S.unlock(); startPlay(); } }, started ? `Continue the climb · ${3 - sp().length} pick${3 - sp().length === 1 ? "" : "s"} left${multi() ? ` at ${STAGE_NAMES[stage]}` : ""}` : "Start climbing"),
       h("div.row.center", { style: "margin-top:10px" }, h("button.link", { type: "button", onclick: openTutorial }, "How to play"), canReplay() ? [h("span", { style: "color:var(--faint)" }, "·"), h("button.link" + (isAdmin ? ".admin-link" : ""), { type: "button", onclick: openReplay }, isAdmin ? "Replay any day" : "Practice")] : null, h("span", { style: "color:var(--faint)" }, "·"), h("a.link", { href: CLASSIC_URL }, "Deeple Classic")),
-      mode === "daily" ? h("p.fine", "One ranked expedition a day. No timer: take as long as you like.") : h("p.fine", "Practice climbs don't count towards rankings or streaks."));
+      mode === "daily" ? h("p.fine", timed ? "One ranked expedition a day. Once a camp starts, its clock keeps running, even if you leave." : "One ranked expedition a day. No timer: take as long as you like.") : h("p.fine", "Practice climbs don't count towards rankings or streaks."));
   }
   function startPlay() {
     phase = "play"; render(); if (mode === "daily" && !picks.length) track("start", {});
@@ -229,6 +257,7 @@
   }
   function renderPlay(c) {
     c.classList.remove("intro");
+    if (timed) return renderPlayTimed(c);
     const input = h("input", { id: "answer", type: "text", autocomplete: "off", autocapitalize: "words", spellcheck: false, enterkeyhint: "go", maxLength: 60, placeholder: `Name ${/^[aeiou]/i.test(puzzle.category) ? "an" : "a"} ${singular(puzzle.category)}…`, "aria-label": "Your answer" });
     const go = h("button.btn", { type: "submit", id: "go" }, "Check");
     const form = h("form.entry", { onsubmit: e => { e.preventDefault(); submit(); } }, input, go);
@@ -242,6 +271,7 @@
   // ---------- Picking ----------
   let busy = false;
   async function submit() {
+    if (timed) return submitTimed();
     if (busy || done) return;
     const input = $("#answer"), go = $("#go"), text = input.value.trim();
     if (pending) return commit(pending);
@@ -277,7 +307,7 @@
       return hint("Couldn't reach the mountain, so nothing was used. Check your connection and swing again.", "warn");
     }
     pending = null;
-    picks.push({ slot, answer_id: r.answer_id, name: r.name, mask: r.mask, gain: r.gain });
+    picks.push({ slot, st: stageOf(slot), answer_id: r.answer_id, name: r.name, mask: r.mask, gain: r.gain });
     done = nextSlot() === null; const cleared = !done && stageOver(stage), pn = sp().length; saveLocal();
     if (mode === "daily") track("pick", { slot, gain: r.gain });
     const after = altitude(), newHolds = R.bits(r.fresh);
@@ -314,6 +344,135 @@
       const i = $("#answer"); if (i) { i.disabled = false; i.value = ""; i.placeholder = `Name ${/^[aeiou]/i.test(puzzle.category) ? "an" : "a"} ${singular(puzzle.category)}…`; i.focus({ preventScroll: true }); }
       const g = $("#go"); if (g) g.disabled = false;
     }
+  }
+  // ---------- Timed camps ----------
+  async function clockStart() {
+    if (mode === "practice") { if (clock.running !== stage) { clock.running = stage; clock.deadline = Date.now() + budgetOf(stage); } return { done: false }; }
+    const ck = await rpc("ascent_stage_start", { p_day: day, p_player: playerId }); applyClock(ck);
+    if (!ck.done && ck.stage != null) setStage(ck.stage - 1);
+    return ck;
+  }
+  async function clockEnd(k) {
+    if (mode === "practice") { const left = clock.running === k ? msLeft() : 0; clock.banks[k] = left; clock.ran[k] = !left; clock.running = -1; return { done: k >= stages.length - 1 }; }
+    const ck = await rpc("ascent_stage_end", { p_day: day, p_player: playerId, p_stage: k + 1 }); applyClock(ck);
+    return ck;
+  }
+  async function beginCamp() {
+    const b = $("#start") || $("#next-stage"); if (b) { b.disabled = true; b.textContent = "Roping up…"; }
+    try { const ck = await clockStart(); if (ck.done) return load(); }
+    catch { if (b) b.disabled = false; return toast("Couldn't reach the mountain. Check your connection and try again."); }
+    if (clock.running !== stage) return load();
+    leaving = false; startPlay(); startTick();
+  }
+  function startTick() { stopTick(); tick(); tickT = setInterval(tick, 200); }
+  function stopTick() { if (tickT) clearInterval(tickT); tickT = null; }
+  let lastBeep = null;
+  function tick() {
+    const ms = msLeft(), el = $("#timer");
+    if (el) {
+      el.querySelector("b").textContent = clockText(ms);
+      el.querySelector("i").style.width = `${Math.min(100, 100 * ms / Math.max(budgetOf(stage), 1))}%`;
+      el.classList.toggle("low", ms <= 10000);
+    }
+    const s5 = Math.ceil(ms / 1000); if (ms > 0 && s5 <= 5 && s5 !== lastBeep) { lastBeep = s5; S.play("click"); }
+    if (ms <= 0 && phase === "play" && !leaving && !done) endCamp(stage);
+  }
+  function renderPlayTimed(c) {
+    const input = h("input", { id: "answer", type: "text", autocomplete: "off", autocapitalize: "words", spellcheck: false, enterkeyhint: "go", maxLength: 60, placeholder: `Name ${/^[aeiou]/i.test(puzzle.category) ? "an" : "a"} ${singular(puzzle.category)}…`, "aria-label": "Your answer" });
+    const form = h("form.entry", { onsubmit: e => { e.preventDefault(); submit(); } }, input, h("button.btn", { type: "submit", id: "go" }, "Go"));
+    const leave = h("button.link.leave#leave", { type: "button", onclick: () => {
+      if (leave.dataset.armed) { endCamp(stage); return; }
+      leave.dataset.armed = "1"; leave.textContent = stage < stages.length - 1 ? `Tap again to head for ${STAGE_NAMES[stage + 1]}` : "Tap again to finish the expedition";
+      setTimeout(() => { delete leave.dataset.armed; leave.textContent = leaveText(); }, 3000);
+    } }, leaveText());
+    add(c, h("div.timer#timer", { role: "timer", "aria-label": "Time left at this camp" }, h("span.tbar", h("i")), h("b", clockText(msLeft()))),
+      signpost(`${multi() ? STAGE_NAMES[stage] + " · " : ""}Camp ${stage + 1} of ${stages.length}`),
+      puzzle.category_rule ? h("p.rule.small", puzzle.category_rule) : null, holdsList(false), form, h("p.hint#hint", { role: "status" }),
+      h("div.found#found", sp().map(chip)), h("div.row.center", leave));
+    tick();
+  }
+  const leaveText = () => stage < stages.length - 1 ? `Stuck? Move on to ${STAGE_NAMES[stage + 1]} →` : "Stuck? Finish here →";
+  const chip = p => { const n = h("span.chip", { title: `+${m(p.gain)}` }, p.name); n.style.setProperty("--tc", tierOf(p.gain).color); return n; };
+  function shake(el) { if (!el || reduce) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+  function submitTimed() {
+    if (done || leaving || clock.running !== stage || phase !== "play") return;
+    const input = $("#answer"), text = input.value.trim(); if (!text) return;
+    const j = matcher.judge(text);
+    if (j.status === "empty") return;
+    if (j.status === "unknown") {
+      if (mode === "daily") track("unknown", { len: text.length });
+      shake(input); input.select();
+      return hint(`“${text}” isn't in today's guide.`, "warn", h("button.link", { type: "button", onclick: () => suggest(text) }, "It should count"));
+    }
+    const e = j.entry, k = stage; input.value = ""; input.focus({ preventScroll: true });
+    if (sp().some(p => p.answer_id === e.answer_id) || tried.has(k + ":" + e.answer_id)) { shake(input); return hint(`You've already tried ${e.canon || e.name}.`, "warn"); }
+    tried.add(k + ":" + e.answer_id);
+    chain = chain.then(() => pickTimed(e, k, j.status === "suggest"));
+  }
+  function practicePickTimed(name) {
+    if (msLeft() <= 0) throw Object.assign(new Error("time_up"), { code: "time_up" });
+    const r = practicePick(0, name), held2 = heldOf(stage) | r.mask;
+    return { ...r, slot: picks.length + 1, stored: !!r.fresh, held: held2, stage_done: held2 === 63, done: held2 === 63 && stage === stages.length - 1 };
+  }
+  async function pickTimed(e, k, guessed) {
+    if (k !== stage || done || leaving) return;
+    let r;
+    try { r = mode === "practice" ? practicePickTimed(e.name) : await api.pick(day, k + 1, e.name); }
+    catch (err) {
+      const code = String(err.code || err.message || "");
+      if (/already_picked/.test(code)) return hint(`You've already tried ${e.name}.`, "warn");
+      if (/time_up|wrong_stage|already_finished|not_started/.test(code)) return endCamp(k, true);
+      tried.delete(k + ":" + e.answer_id); return hint(`Couldn't reach the mountain, so ${e.name} didn't count. Try it again.`, "warn");
+    }
+    if (k !== stage) return;
+    if (!r.gain) { S.play("repeat"); if (mode === "daily") track("pick", { stage: k + 1, gain: 0 }); return hint(`${r.name}${guessed ? ` (for “${e.name}”)` : ""} doesn't fit an open hold.`, "warn"); }
+    const before = altitude();
+    picks.push({ slot: r.slot, st: k, answer_id: r.answer_id, name: r.name, mask: r.mask, gain: r.gain }); saveLocal();
+    if (mode === "daily") track("pick", { stage: k + 1, gain: r.gain });
+    const tier = tierOf(r.gain), after = altitude();
+    for (let i = 0; i < 6; i++) if (r.fresh >> i & 1) { const li = document.querySelector(`.hold[data-i="${i}"]`); if (li) { li.style.setProperty("--tc", tier.color); li.classList.add("got", "flash"); li.querySelector(".mk").textContent = "✓"; } }
+    const f = $("#found"); if (f) add(f, chip(picks[picks.length - 1]));
+    hint(`${r.name}: ${R.bits(r.fresh) > 1 ? `${tier.rarity} ${tier.name}! ` : ""}+${m(r.gain)}`, "good");
+    if (R.bits(r.fresh) > 1) tierSign(tier, r.gain);
+    countUp(after); gauge(after);
+    climbQ = climbQ.then(() => scene.climb(sceneAlt(before), sceneAlt(after), { holds: R.bits(r.fresh), speed: calmClimb ? 1 : 1.8 }).catch(() => {}));
+    if (scene.fallback) S.play("strike");
+    if (r.stage_done) {
+      if (mode === "practice") await clockEnd(k); else if (r.clock) applyClock(r.clock);
+      return finishCamp(k, !!r.done || k >= stages.length - 1, true);
+    }
+  }
+  // A camp ends: the clock ran out, the player moved on, or all six holds are taken.
+  async function endCamp(k, inChain) {
+    if (leaving || done || k !== stage) return; leaving = true; stopTick(); lockInput();
+    let ck = null; try { ck = await clockEnd(k); } catch { ck = null; }
+    if (!ck) { leaving = false; return load(); }
+    return finishCamp(k, !!ck.done || k >= stages.length - 1, inChain);
+  }
+  function lockInput() { const i = $("#answer"), g = $("#go"); if (i) { i.disabled = true; i.blur(); } if (g) g.disabled = true; }
+  async function finishCamp(k, last, inChain) {
+    leaving = true; stopTick(); lockInput();
+    if (!inChain) await chain.catch(() => {});   // answers already sent (never wait on the answer that ended the camp)
+    await climbQ;
+    leaving = false;
+    if (last) {
+      done = true; if (mode === "daily" && clock.banks[stages.length - 1] != null) timeLeftFinal = clock.banks[stages.length - 1]; saveLocal();
+      if (altitude() === maxAlt()) { if (scene.fallback) S.play("summit"); await scene.summit().catch(() => {}); }
+      if (mode === "daily") track("finish", { holds: Math.round(altitude() / perHold()), picks: picks.length });
+      phase = "result"; render(); showResult();
+    } else { phase = "stage"; render(); }
+  }
+  function stageClearTimed() {
+    document.querySelectorAll(".float-gain, .tier-pop").forEach(n => n.remove());
+    const k = stage, got = R.bits(heldOf(k)), next = k + 1, bank = clock.banks[k] || 0, c = card(); c.textContent = ""; c.classList.remove("intro"); c.classList.add("results");
+    add(c, h("p.eyebrow", `${STAGE_NAMES[k]} · camp ${k + 1} of ${stages.length}`),
+      h("div.summit-head", h("h2", fmt(altitude()), h("small", "m"))),
+      h("p.sub", got === 6 ? `All six holds at ${STAGE_NAMES[k]}: a clean sweep!` : `${got} of 6 holds at ${STAGE_NAMES[k]}.`),
+      h("p.banked" + (bank ? "" : ".none"), bank ? `⏱ ${secs(bank)} s saved. They carry over to ${STAGE_NAMES[next]}.` : "⏱ The clock ran out here. Next camp starts with a fresh minute."),
+      h("div.signpost", { style: "margin-top:12px" }, h("div.plaque", h("small", `Next · ${STAGE_NAMES[next]}`), h("h1", stages[next].puzzle.category))),
+      stages[next].puzzle.category_rule ? h("p.rule", stages[next].puzzle.category_rule) : null,
+      h("button.btn.wide#next-stage", { type: "button", onclick: () => { card().classList.remove("results"); setStage(next); beginCamp(); } }, `Start ${STAGE_NAMES[next]} · ${clockText(STAGE_MS + bank)}`));
+    fitScene();
   }
   // Between stages: what this camp took, and the next climb.
   function stageClear() {
@@ -359,6 +518,7 @@
     const alt = altitude(), max = maxAlt(), holds = Math.round(alt / perHold()), summit = alt === max, allHolds = 6 * stages.length;
     add(c, h("p.eyebrow", mode === "practice" ? `${adminRun ? "Admin run" : "Practice"} · expedition #${day}` : `Ascent #${String(day).padStart(3, "0")} · ${multi() ? `${stages.length}-stage expedition` : puzzle.category}`),
       h("div.summit-head", h("h2", fmt(alt), h("small", "m")), summit ? h("span.flag", picks.length < 3 * stages.length ? "Summit · alpine style" : "Summit") : null),
+      timed ? h("p.sub", `${summit ? `All ${allHolds} holds` : `${holds} of ${allHolds} holds`}${finalLeft() ? ` · ${secs(finalLeft())} s to spare` : ""}${summit ? "" : ` · ${fmt(max - alt)} m short of the summit`}`) :
       h("p.sub", summit ? `All ${allHolds} holds with ${picks.length} pick${picks.length === 1 ? "" : "s"}.` : `${holds} of ${allHolds} holds · ${picks.length} picks used · ${fmt(max - alt)} m short of the summit`));
     // Each stage: its route (what each pick secured and repeated), what was missed, and what was within reach.
     const boxes = stages.map((st, k) => {
@@ -395,6 +555,7 @@
     } catch { add(boxes[0].sols, h("p.fine", "Solutions appear here once you've finished.")); }
     if (mode === "daily" && !OFFLINE && A && A.signedIn) renderFriends(friends);
   }
+  const finalLeft = () => { const b = clock.banks[stages.length - 1]; return b != null ? b : timeLeftFinal || 0; };
   function nextIn() { const now = new Date(), t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now; const hh = Math.floor(t / 36e5), mm = Math.floor(t % 36e5 / 6e4); return `The next expedition opens in ${hh} h ${mm} min.`; }
   function renderDist(box, st, mine) {
     // Nothing until a day has enough real finished expeditions to say something; then the section appears.
@@ -415,7 +576,15 @@
   // The near miss: one changed pick that would have climbed highest (most familiar answer first), and verified solutions.
   function renderReveal(nearBox, solBox, rv, sk = 0) {
     const answers = (rv && rv.answers) || [], mine = sp(sk), base = (sk === 0 ? 0 : 0);
-    if (answers.length && R.bits(heldOf(sk)) < 6) {
+    if (timed && answers.length && R.bits(heldOf(sk)) < 6) {
+      const fam = new Set(((rv.solutions && (rv.solutions.familiar || rv.solutions.perfect && rv.solutions.perfect[0])) || []));
+      const conds = stages[sk].puzzle.conditions, ul = h("ul.examples");
+      conds.forEach((cond, i) => { if (heldOf(sk) >> i & 1) return;
+        const fits = answers.filter(a => a[2] >> i & 1).sort((a, b) => (fam.has(b[1]) - fam.has(a[1])) || a[0] - b[0]).slice(0, 3).map(a => a[1]);
+        if (fits.length) add(ul, h("li", h("span", shortCond(cond.text)), h("b", fits.join(", ")))); });
+      if (ul.childNodes.length) add(nearBox, h("h3", "You could have said"), ul);
+    }
+    if (!timed && answers.length && R.bits(heldOf(sk)) < 6) {
       let best = null;
       mine.forEach((p, k) => {
         const others = mine.filter((_, j) => j !== k).reduce((t, q) => t | q.mask, 0);
@@ -429,12 +598,12 @@
     }
     const s = rv && rv.solutions;
     if (s && s.perfect && s.perfect.length) {
-      add(solBox, h("h3", multi() ? `Routes to the top of ${STAGE_NAMES[sk]}` : "Routes to the summit"));
+      add(solBox, h("h3", timed ? `Fastest routes up ${STAGE_NAMES[sk]} (three answers)` : multi() ? `Routes to the top of ${STAGE_NAMES[sk]}` : "Routes to the summit"));
       const fam = s.familiar || s.perfect[0];
       add(solBox, h("div.sol", h("b", fam.join(" + ")), s.familiar ? h("span", { style: "color:var(--muted)" }, " · familiar answers") : null));
       s.perfect.filter(x => x.join() !== fam.join()).slice(0, 2).forEach(x => add(solBox, h("div.sol", x.join(" + "))));
-      if (s.minPicks === 2) add(solBox, h("p.fine", "All six holds can even be secured with just two picks."));
-      if (s.count) add(solBox, h("p.fine", `${fmt(s.count)} different perfect combinations exist.`));
+      if (!timed && s.minPicks === 2) add(solBox, h("p.fine", "All six holds can even be secured with just two picks."));
+      if (s.count && !timed) add(solBox, h("p.fine", `${fmt(s.count)} different perfect combinations exist.`));
     }
     if (rv && rv.combos && rv.combos.length) { add(solBox, h("h3", "Players' summit routes")); rv.combos.slice(0, 3).forEach(x => add(solBox, h("div.sol", x.names.join(" + "), h("span", { style: "color:var(--muted)" }, ` · ${fmt(x.n)} player${x.n === 1 ? "" : "s"}`)))); }
     if (rv && rv.popular && rv.popular.length) add(solBox, h("h3", "Most popular picks"), h("div.sol", rv.popular.slice(0, 6).map(x => `${x.name} (${fmt(x.n)})`).join(" · ")));
@@ -449,6 +618,12 @@
 
   // ---------- Sharing (spoiler-free) ----------
   function shareText(st) {
+    if (timed) {
+      const lines = [`ASCENT #${String(day).padStart(3, "0")} ⏱`, `${fmt(altitude())} / ${fmt(maxAlt())} m${altitude() === maxAlt() ? " ⛰ summit" : ""}${finalLeft() ? ` · ${secs(finalLeft())} s to spare` : ""}`];
+      stages.forEach((_, k) => { const g = R.bits(heldOf(k)); lines.push(`${"🟦".repeat(g)}${"⬜".repeat(6 - g)} ${STAGE_NAMES[k]}`); });
+      if (st && st.n >= MIN_STATS) lines.push(`Top ${Math.max(1, Math.round(100 - (st.below_pct || 0)))}% of players`);
+      lines.push("deeplegame.com/ascent"); return lines.join("\n");
+    }
     const lines = [`ASCENT #${String(day).padStart(3, "0")}`, `${fmt(altitude())} / ${fmt(maxAlt())} m${altitude() === maxAlt() ? " ⛰ summit" : ""}`];
     if (multi()) stages.forEach((_, k) => lines.push(`${STAGE_NAMES[k]}: ${sp(k).map(p => `+${fmt(p.gain)}`).join(" · ")}  (${R.bits(heldOf(k))}/6)`));
     else picks.forEach((p, k) => lines.push(`Pick ${k + 1}: +${fmt(p.gain)} m · ${tierOf(p.gain).name}`));
@@ -507,6 +682,7 @@
     try {
       const d = asAdmin ? await A.rpc("admin_ascent_day", { p_day: n }) : await api.practice(n); if (!d) throw new Error("none");
       adminRun = !!asAdmin; mode = "practice"; day = n; practiceData = d; picks = []; done = false;
+      resetTimed(); timed = !!d.timed; STAGE_MS = d.stage_ms || 60000;
       stages = (d.stages && d.stages.length ? d.stages : [{ puzzle: d.puzzle }]).map(x => { const pz = unpack(x.puzzle); return { puzzle: pz, matcher: Match.create(pz.names) }; }); setStage(0);
       if (scene.setRoute) scene.setRoute([]); scene.setAltitude(0, { instant: true, summit: false }); gauge(0); track("practice", { day: n });
       phase = "intro"; render();
@@ -523,11 +699,12 @@
     const draw = () => {
       dlg.textContent = "";
       const heldNow = TUT.steps.slice(0, k + 1).reduce((t, s) => t | s.mask, 0);
-      add(dlg, h("h2#tut-title", k < 0 ? "How to play Ascent" : k < 3 ? `Pick ${k + 1}: ${TUT.steps[k].name}` : "That's it"),
+      add(dlg, h("h2#tut-title", k < 0 ? "How to play Ascent" : k < 3 ? `${timed ? "Answer" : "Pick"} ${k + 1}: ${TUT.steps[k].name}` : "That's it"),
+        k < 0 && timed ? h("p.rule", "Each day you climb three camps: Base Camp, High Camp and the Summit. Every camp gives you a category, six holds (simple conditions) and one minute. Type answers that fit any hold, as many as you like. Each hold counts once; every new hold is +500 m. Seconds you save carry over to the next camp.") :
         k < 0 ? h("p.rule", "Each expedition has up to three stages: Base Camp, High Camp and the Summit, each harder than the last. Every stage gives you a category and six conditions (holds), and three ice picks: three answers. An answer can meet several holds at once; each hold counts once. Every new hold is +1,000 m. All six is the summit.") : null,
         h("p.eyebrow", `Example · ${TUT.cat}`),
         h("ul.tut-holds", TUT.conds.map((c, i) => h(`li${heldNow >> i & 1 ? ".on" : ""}`, { "aria-label": `${c}: ${heldNow >> i & 1 ? "secured" : "open"}` }, h("i"), c))),
-        h("p", { style: "min-height:3em" }, k < 0 ? "Watch a perfect climb:" : k < 3 ? TUT.steps[k].text : "Typing only checks the name. A pick is committed when you swing, and you see what it meets only then. Typos and unknown answers never use a pick; an answer that meets nothing new does."),
+        h("p", { style: "min-height:3em" }, k < 0 ? "Watch a perfect climb:" : k < 3 ? (timed ? TUT.steps[k].text.replace(/ in one swing/g, " with one answer").replace(/\+3,000 m/, "triple metres").replace(/\+1,000 m/, "+500 m").replace(/\+2,000 m, and the summit!/, "and the camp is done!") : TUT.steps[k].text) : timed ? "Wrong guesses and answers that fit nothing new cost nothing but a second. Stuck on a hold? Move on: the seconds you keep carry up the mountain." : "Typing only checks the name. A pick is committed when you swing, and you see what it meets only then. Typos and unknown answers never use a pick; an answer that meets nothing new does."),
         h("div.row", k < 3 ? h("button.btn", { type: "button", onclick: () => { k++; if (k < 3) S.play && S.play(TUT.steps[k].mask ? "strike" : "repeat"); draw(); } }, k < 0 ? "Show me" : "Next pick") : h("button.btn", { type: "button", onclick: () => { dlg.close(); store.set("tutorial-seen", true); track("tutorial", {}); } }, "Start climbing"),
           k < 3 ? h("button.link", { type: "button", onclick: () => { dlg.close(); store.set("tutorial-seen", true); } }, "Skip") : null),
         h("div.steps", [0, 1, 2, 3, 4].map(i => h(`span${i === k + 1 ? ".on" : ""}`))));

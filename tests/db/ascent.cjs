@@ -43,6 +43,7 @@ const W = require('../../tools/ascent/load.cjs')('rules.js', 'solver.js');
   const got = await rpc(dev, 'studio_ascent_get', { p_id: 'example-animals' });
   ok('Studio: versions listed', (got.versions || []).length === 2);
   const pub = W.AscentSolver.publishable(puzzle);
+  await admin(`update private.ascent_config set v = 100 where k = 'timed_from'`);   // the three-pick rules first; the timed rules at the end
   await setDay(1);
   ok('Studio: a day that has begun cannot be scheduled', await fails_with(() => rpc(dev, 'studio_ascent_schedule', { p_day: 1, p_id: 'example-animals', p_version: 1, p_public: pub.public, p_names: pub.names, p_solutions: pub.solutions }), 'day_already_begun'));
   await setDay(-5);   // launch is in the future: day 1 hasn't begun
@@ -157,5 +158,48 @@ const W = require('../../tools/ascent/load.cjs')('rules.js', 'solver.js');
   ok('Stages: the expedition ends after the Summit stage with the total altitude', s1.done && r5 && r5.holds === 6 + 4 + 6 && r5.altitude === 16 * 500 && r5.picks_used === 9 && r5.summit === false && r5.stages === 3, JSON.stringify(r5));
   const st5 = await rpc(null, 'ascent_stats', { p_day: 5, p_altitude: 7500 });
   ok('Stages: statistics cover 0-18 holds', st5.hist.length === 19 && st5.per_hold === 500);
+  // Timed expeditions (0020): a clock per camp, any number of answers, seconds left carry over.
+  await setDay(-10);
+  for (const st of [1, 2, 3]) await rpc(dev, 'studio_ascent_schedule_stage', { p_day: 6, p_stage: st, p_id: 'example-animals', p_version: 1, p_public: pub.public, p_names: pub.names, p_solutions: pub.solutions });
+  await admin(`update private.ascent_config set v = 6 where k = 'timed_from'`);
+  await setDay(6);
+  const T = 'guest-timed1', tp = (st, n) => rpc(null, 'ascent_pick', { p_day: 6, p_player: T, p_slot: st, p_name: n });
+  ok('Timed: the day says it is timed, 60 s a camp', (await rpc(null, 'ascent_day', { p_day: 6 })).timed === true && (await rpc(null, 'ascent_day', { p_day: 6 })).stage_ms === 60000);
+  ok('Timed: earlier days keep the three-pick rules', (await rpc(null, 'ascent_day', { p_day: 5 })).timed === false);
+  ok('Timed: no answers before the clock starts', await fails_with(() => tp(1, 'Swordfish'), 'not_started'));
+  let ck = await rpc(null, 'ascent_stage_start', { p_day: 6, p_player: T });
+  ok('Timed: starting Base Camp gives a minute', ck.stage === 1 && ck.stages[0].left_ms > 58000 && ck.stages[0].left_ms <= 60000, JSON.stringify(ck));
+  ok('Timed: starting again resumes the same clock (no fresh minute)', (await rpc(null, 'ascent_stage_start', { p_day: 6, p_player: T })).stages.length === 1);
+  let t1 = await tp(1, 'Swordfish');
+  ok('Timed: an answer takes every open hold it meets', t1.gain === 1500 && t1.stored === true && !t1.stage_done);
+  t1 = await tp(1, 'Shark');
+  ok('Timed: an answer that meets nothing open costs nothing and is not stored', t1.gain === 0 && t1.stored === false && (await admin(`select count(*)::int n from public.ascent_picks where day = 6 and player = 'g:guest-timed1'`))[0].n === 1);
+  ok('Timed: the same answer twice in a camp is refused', await fails_with(() => tp(1, 'Swordfish'), 'already_picked'));
+  ok('Timed: an answer for another camp is refused', await fails_with(() => tp(2, 'Zebra'), 'wrong_stage'));
+  await tp(1, 'Zebra'); t1 = await tp(1, 'Kingfisher');
+  ok('Timed: six holds end the camp with seconds banked', t1.stage_done && !t1.done && t1.clock.stage === 2 && t1.clock.stages[0].bank_ms > 50000, JSON.stringify(t1.clock));
+  ck = await rpc(null, 'ascent_stage_start', { p_day: 6, p_player: T });
+  ok('Timed: banked seconds carry over to the next camp', ck.stage === 2 && ck.stages[1].left_ms > 100000, JSON.stringify(ck.stages[1]));
+  await tp(2, 'Zebra');
+  await admin(`update public.ascent_clock set deadline = now() - interval '10 seconds' where day = 6 and player = 'g:guest-timed1' and stage = 2`);
+  ok('Timed: no answers after the clock runs out', await fails_with(() => tp(2, 'Swordfish'), 'time_up|wrong_stage'));
+  const pr6 = await rpc(null, 'ascent_progress', { p_day: 6, p_player: T });
+  ok('Timed: a camp whose clock ran out is closed (nothing banked)', pr6.clock.stage === 3 && pr6.clock.stages[1].ended && pr6.clock.stages[1].bank_ms === 0 && !pr6.done, JSON.stringify(pr6.clock));
+  ck = await rpc(null, 'ascent_stage_start', { p_day: 6, p_player: T });
+  ok('Timed: after a camp ran out, the next gets a plain minute', ck.stage === 3 && ck.stages[2].left_ms > 58000 && ck.stages[2].left_ms <= 60000);
+  const e6 = await rpc(null, 'ascent_stage_end', { p_day: 6, p_player: T, p_stage: 3 });
+  const r6 = (await admin(`select holds, altitude, picks_used, summit, stages, time_left_ms from public.ascent_results where day = 6 and player = 'g:guest-timed1'`))[0];
+  ok('Timed: moving on from the last camp finishes the expedition with seconds to spare', e6.done && r6 && r6.holds === 7 && r6.altitude === 3500 && r6.picks_used === 4 && r6.stages === 3 && r6.time_left_ms > 50000, JSON.stringify(r6));
+  ok('Timed: no answers after the expedition', await fails_with(() => tp(3, 'Zebra'), 'already_finished|wrong_stage'));
+  // A player who leaves mid-camp and never comes back: the clock still ends the expedition.
+  const T2 = 'guest-timed2';
+  await rpc(null, 'ascent_stage_start', { p_day: 6, p_player: T2 }); await rpc(null, 'ascent_pick', { p_day: 6, p_player: T2, p_slot: 1, p_name: 'Zebra' });
+  await admin(`update public.ascent_clock set deadline = now() - interval '10 seconds' where day = 6 and player = 'g:guest-timed2'`);
+  const p2 = await rpc(null, 'ascent_progress', { p_day: 6, p_player: T2 });
+  ok('Timed: coming back after the clock ran out shows the next camp, not a lost game', p2.clock.stage === 2 && !p2.done && p2.picks.length === 1);
+  // Signed in: the result belongs to the account even with no holds.
+  await rpc(cat, 'ascent_stage_start', { p_day: 6, p_player: 'ignored-x' });
+  for (const st of [1, 2, 3]) { if (st > 1) await rpc(cat, 'ascent_stage_start', { p_day: 6, p_player: 'ignored-x' }); await rpc(cat, 'ascent_stage_end', { p_day: 6, p_player: 'ignored-x', p_stage: st }); }
+  ok('Timed: an account that took no holds still gets its result', (await admin(`select count(*)::int n from public.ascent_results where day = 6 and user_id = $1 and holds = 0`, [cat]))[0].n === 1);
   console.log(R.join('\n')); console.log(`\n${R.length - fails} of ${R.length} passed`); await db.end(); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); console.log(R.join('\n')); process.exit(1); });
